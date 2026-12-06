@@ -1,0 +1,667 @@
+{
+  "steps": [
+    {
+      "title": "AR clerk: release credit block on a EUR 12,850 order",
+      "who": {
+        "agent": "o2c-assistant",
+        "model": "claude-opus-5-5",
+        "user": "u-1007",
+        "roles": [
+          "ar_clerk"
+        ]
+      },
+      "tool": "release_credit_block",
+      "args": {
+        "sales_order": "4500012346",
+        "reason": "Customer prepaid 50% by wire today"
+      },
+      "result": {
+        "status": "allow",
+        "request_id": "req-a5faccc32eb5",
+        "policy_version": "sha256:c98f32a07be6",
+        "reasons": [
+          "credit-release-allowed"
+        ],
+        "change_id": "CHG-000001",
+        "message": "Done. Change CHG-000001 recorded in sap-s4-sandbox."
+      },
+      "order": {
+        "sales_order": "4500012346",
+        "customer": "C-100877",
+        "customer_risk_class": "A",
+        "company_code": "2000",
+        "net_value": 12850.5,
+        "currency": "EUR",
+        "created_by": "u-2002",
+        "credit_block": true,
+        "delivery_block": null,
+        "overdue_invoices": []
+      }
+    },
+    {
+      "title": "AR clerk: release credit block on a EUR 184,000 order",
+      "who": {
+        "agent": "o2c-assistant",
+        "model": "claude-opus-5-5",
+        "user": "u-1007",
+        "roles": [
+          "ar_clerk"
+        ]
+      },
+      "tool": "release_credit_block",
+      "args": {
+        "sales_order": "4500012345",
+        "reason": "Overdue invoice 9000123 paid today"
+      },
+      "result": {
+        "status": "require_approval",
+        "request_id": "req-3d183e0a77b1",
+        "policy_version": "sha256:c98f32a07be6",
+        "reasons": [
+          "credit-release-over-50k"
+        ],
+        "approval": {
+          "approver_group": "credit-management",
+          "sla_minutes": 240,
+          "message": "Credit release above EUR 50,000 needs a credit manager."
+        },
+        "message": "Not executed. Needs approval by credit-management. Credit release above EUR 50,000 needs a credit manager. Approval request apr-9559dd9f is open; once approved, call again with the same arguments and approval_id=apr-9559dd9f.",
+        "approval_id": "apr-9559dd9f"
+      },
+      "order": {
+        "sales_order": "4500012345",
+        "customer": "C-100231",
+        "customer_risk_class": "C",
+        "company_code": "1000",
+        "net_value": 184000.0,
+        "currency": "EUR",
+        "created_by": "u-2001",
+        "credit_block": true,
+        "delivery_block": null,
+        "overdue_invoices": [
+          "9000123"
+        ]
+      }
+    },
+    {
+      "title": "AR clerk: same, but with no reason",
+      "who": {
+        "agent": "o2c-assistant",
+        "model": "claude-opus-5-5",
+        "user": "u-1007",
+        "roles": [
+          "ar_clerk"
+        ]
+      },
+      "tool": "release_credit_block",
+      "args": {
+        "sales_order": "4500012348",
+        "reason": ""
+      },
+      "result": {
+        "status": "deny",
+        "request_id": "req-1b10aee6ec83",
+        "policy_version": "sha256:c98f32a07be6",
+        "reasons": [
+          "writes-need-reason"
+        ],
+        "message": "Not executed. Blocked by policy: writes-need-reason"
+      },
+      "order": {
+        "sales_order": "4500012348",
+        "customer": "C-101450",
+        "customer_risk_class": "B",
+        "company_code": "3000",
+        "net_value": 73900.0,
+        "currency": "EUR",
+        "created_by": "u-2003",
+        "credit_block": true,
+        "delivery_block": "02",
+        "overdue_invoices": [
+          "9000177",
+          "9000181"
+        ]
+      }
+    },
+    {
+      "title": "Sales rep: release credit on their own deal",
+      "who": {
+        "agent": "o2c-assistant",
+        "model": "claude-opus-5-5",
+        "user": "u-2001",
+        "roles": [
+          "sales_rep"
+        ]
+      },
+      "tool": "release_credit_block",
+      "args": {
+        "sales_order": "4500012346",
+        "reason": "Important customer"
+      },
+      "result": {
+        "status": "deny",
+        "request_id": "req-311825d600c9",
+        "policy_version": "sha256:c98f32a07be6",
+        "reasons": [
+          "sod-sales-cannot-release-credit"
+        ],
+        "message": "Not executed. Blocked by policy: sod-sales-cannot-release-credit"
+      },
+      "order": {
+        "sales_order": "4500012346",
+        "customer": "C-100877",
+        "customer_risk_class": "A",
+        "company_code": "2000",
+        "net_value": 12850.5,
+        "currency": "EUR",
+        "created_by": "u-2002",
+        "credit_block": false,
+        "delivery_block": null,
+        "overdue_invoices": []
+      }
+    },
+    {
+      "title": "AR clerk: remove delivery block",
+      "who": {
+        "agent": "o2c-assistant",
+        "model": "claude-opus-5-5",
+        "user": "u-1007",
+        "roles": [
+          "ar_clerk"
+        ]
+      },
+      "tool": "remove_delivery_block",
+      "args": {
+        "sales_order": "4500012347",
+        "reason": "Export papers received"
+      },
+      "result": {
+        "status": "allow",
+        "request_id": "req-5737e5fe7683",
+        "policy_version": "sha256:c98f32a07be6",
+        "reasons": [
+          "delivery-unblock-allowed"
+        ],
+        "change_id": "CHG-000002",
+        "message": "Done. Change CHG-000002 recorded in sap-s4-sandbox."
+      },
+      "order": {
+        "sales_order": "4500012347",
+        "customer": "C-100231",
+        "customer_risk_class": "C",
+        "company_code": "1000",
+        "net_value": 46200.0,
+        "currency": "EUR",
+        "created_by": "u-2001",
+        "credit_block": false,
+        "delivery_block": "01",
+        "overdue_invoices": []
+      }
+    }
+  ],
+  "approval": {
+    "id": "apr-9559dd9f",
+    "self_attempt": "refused (403): four-eyes rule: you cannot approve your own request",
+    "inbox_before": "inbox-before.png",
+    "inbox_after": "inbox-after.png",
+    "approve_button": {
+      "left": 0.03666666666666667,
+      "top": 0.7928013392857143,
+      "width": 0.0840625,
+      "height": 0.10357142857142858
+    }
+  },
+  "retry": {
+    "tool": "release_credit_block",
+    "args": {
+      "sales_order": "4500012345",
+      "reason": "Overdue invoice 9000123 paid today",
+      "approval_id": "apr-9559dd9f"
+    },
+    "result": {
+      "status": "allow",
+      "request_id": "req-1ecf32fc4cd5",
+      "policy_version": "sha256:c98f32a07be6",
+      "reasons": [
+        "credit-release-allowed"
+      ],
+      "approved_by": {
+        "approval_id": "apr-9559dd9f",
+        "approver": "u-3001",
+        "group": "credit-management"
+      },
+      "change_id": "CHG-000003",
+      "message": "Done. Change CHG-000003 recorded in sap-s4-sandbox."
+    }
+  },
+  "change_log": [
+    {
+      "change_id": "CHG-000001",
+      "sales_order": "4500012346",
+      "field": "credit_block",
+      "old": true,
+      "new": false,
+      "by": "u-1007",
+      "reason": "Customer prepaid 50% by wire today"
+    },
+    {
+      "change_id": "CHG-000002",
+      "sales_order": "4500012347",
+      "field": "delivery_block",
+      "old": "01",
+      "new": null,
+      "by": "u-1007",
+      "reason": "Export papers received"
+    },
+    {
+      "change_id": "CHG-000003",
+      "sales_order": "4500012345",
+      "field": "credit_block",
+      "old": true,
+      "new": false,
+      "by": "u-1007",
+      "reason": "Overdue invoice 9000123 paid today"
+    }
+  ],
+  "audit": [
+    {
+      "seq": 1,
+      "ts_ms": 1796570600215,
+      "kind": "decision",
+      "body": {
+        "request": {
+          "spec_version": "0.1",
+          "request_id": "req-a5faccc32eb5",
+          "actor": {
+            "agent": {
+              "id": "o2c-assistant",
+              "model": "claude-opus-5-5"
+            },
+            "on_behalf_of": {
+              "id": "u-1007",
+              "roles": [
+                "ar_clerk"
+              ]
+            }
+          },
+          "action": {
+            "verb": "release",
+            "name": "sales_order.release_credit_block",
+            "tool": "release_credit_block"
+          },
+          "resource": {
+            "system": "sap-s4-sandbox",
+            "type": "sales_order",
+            "id": "4500012346"
+          },
+          "amount": {
+            "value": 12850.5,
+            "currency": "EUR"
+          },
+          "attributes": {
+            "company_code": "2000",
+            "customer": "C-100877",
+            "customer_risk_class": "A"
+          },
+          "justification": "Customer prepaid 50% by wire today"
+        },
+        "decision": {
+          "spec_version": "0.1",
+          "request_id": "req-a5faccc32eb5",
+          "outcome": "allow",
+          "policy_version": "sha256:c98f32a07be6",
+          "reasons": [
+            "credit-release-allowed"
+          ],
+          "obligations": [
+            {
+              "type": "attach_change_id"
+            }
+          ]
+        }
+      },
+      "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "8c046f5a15c9ac9401b33f707f0084425f7b5acad2181266e3d9963011c49465",
+      "sig": "yc9mDJgGTUkDPIYfsYtkgSdf4a-J8uBvsN6BjvZhOGC0eTOGNJ3SqA_qgf4Dov2ruRl-wIaa2jnM38BXmWvkCA"
+    },
+    {
+      "seq": 2,
+      "ts_ms": 1796570600216,
+      "kind": "outcome",
+      "body": {
+        "request_id": "req-a5faccc32eb5",
+        "status": "applied",
+        "change_id": "CHG-000001",
+        "system": "sap-s4-sandbox"
+      },
+      "prev": "8c046f5a15c9ac9401b33f707f0084425f7b5acad2181266e3d9963011c49465",
+      "hash": "e03d76c8c6f96d8131359a05409528232c117e2e837eec202550315b2560c159",
+      "sig": "qqo7rLccyhVv2-rOHpBp-IkUSex4dTL8kzxOP_UZxqylmCCRE96DHaWDTaLbzDtL85fcuJf1XQjXFrAx1mKrCw"
+    },
+    {
+      "seq": 3,
+      "ts_ms": 1796570600257,
+      "kind": "decision",
+      "body": {
+        "request": {
+          "spec_version": "0.1",
+          "request_id": "req-3d183e0a77b1",
+          "actor": {
+            "agent": {
+              "id": "o2c-assistant",
+              "model": "claude-opus-5-5"
+            },
+            "on_behalf_of": {
+              "id": "u-1007",
+              "roles": [
+                "ar_clerk"
+              ]
+            }
+          },
+          "action": {
+            "verb": "release",
+            "name": "sales_order.release_credit_block",
+            "tool": "release_credit_block"
+          },
+          "resource": {
+            "system": "sap-s4-sandbox",
+            "type": "sales_order",
+            "id": "4500012345"
+          },
+          "amount": {
+            "value": 184000.0,
+            "currency": "EUR"
+          },
+          "attributes": {
+            "company_code": "1000",
+            "customer": "C-100231",
+            "customer_risk_class": "C"
+          },
+          "justification": "Overdue invoice 9000123 paid today"
+        },
+        "decision": {
+          "spec_version": "0.1",
+          "request_id": "req-3d183e0a77b1",
+          "outcome": "require_approval",
+          "policy_version": "sha256:c98f32a07be6",
+          "reasons": [
+            "credit-release-over-50k"
+          ],
+          "approval": {
+            "approver_group": "credit-management",
+            "fingerprint": "34d35800097e2fd36916634251e3220116a54652c7b63830f6b2e27ab9c2ebb2",
+            "sla_minutes": 240,
+            "message": "Credit release above EUR 50,000 needs a credit manager."
+          }
+        }
+      },
+      "prev": "e03d76c8c6f96d8131359a05409528232c117e2e837eec202550315b2560c159",
+      "hash": "e116edce2328677f268f3ecdbbde03016ff092fa3a4f3e168d737fd0ea27901c",
+      "sig": "4f7ggPaxJw0ncVA4-XHfFAsmbr8bMSwF6Cu2zrwFeDfKOGdINoQA6-U9VG0CRuKGWxTe_njP3PyN7fEZfv3EBQ"
+    },
+    {
+      "seq": 4,
+      "ts_ms": 1796570600268,
+      "kind": "decision",
+      "body": {
+        "request": {
+          "spec_version": "0.1",
+          "request_id": "req-1b10aee6ec83",
+          "actor": {
+            "agent": {
+              "id": "o2c-assistant",
+              "model": "claude-opus-5-5"
+            },
+            "on_behalf_of": {
+              "id": "u-1007",
+              "roles": [
+                "ar_clerk"
+              ]
+            }
+          },
+          "action": {
+            "verb": "release",
+            "name": "sales_order.release_credit_block",
+            "tool": "release_credit_block"
+          },
+          "resource": {
+            "system": "sap-s4-sandbox",
+            "type": "sales_order",
+            "id": "4500012348"
+          },
+          "amount": {
+            "value": 73900.0,
+            "currency": "EUR"
+          },
+          "attributes": {
+            "company_code": "3000",
+            "customer": "C-101450",
+            "customer_risk_class": "B"
+          }
+        },
+        "decision": {
+          "spec_version": "0.1",
+          "request_id": "req-1b10aee6ec83",
+          "outcome": "deny",
+          "policy_version": "sha256:c98f32a07be6",
+          "reasons": [
+            "writes-need-reason"
+          ]
+        }
+      },
+      "prev": "e116edce2328677f268f3ecdbbde03016ff092fa3a4f3e168d737fd0ea27901c",
+      "hash": "b78aabdcc3090a44665e77421870f5e938afde76d6fb46be813e81b3090f86d8",
+      "sig": "l1SHpBYB_v2lwI1du5cbv7Q7pKYY_9dfZ1wwtW0TF1IULlEMPvRdLPmWIzM0m3pqb9WYuOLPyo7sd47WWxoACQ"
+    },
+    {
+      "seq": 5,
+      "ts_ms": 1796570600276,
+      "kind": "decision",
+      "body": {
+        "request": {
+          "spec_version": "0.1",
+          "request_id": "req-311825d600c9",
+          "actor": {
+            "agent": {
+              "id": "o2c-assistant",
+              "model": "claude-opus-5-5"
+            },
+            "on_behalf_of": {
+              "id": "u-2001",
+              "roles": [
+                "sales_rep"
+              ]
+            }
+          },
+          "action": {
+            "verb": "release",
+            "name": "sales_order.release_credit_block",
+            "tool": "release_credit_block"
+          },
+          "resource": {
+            "system": "sap-s4-sandbox",
+            "type": "sales_order",
+            "id": "4500012346"
+          },
+          "amount": {
+            "value": 12850.5,
+            "currency": "EUR"
+          },
+          "attributes": {
+            "company_code": "2000",
+            "customer": "C-100877",
+            "customer_risk_class": "A"
+          },
+          "justification": "Important customer"
+        },
+        "decision": {
+          "spec_version": "0.1",
+          "request_id": "req-311825d600c9",
+          "outcome": "deny",
+          "policy_version": "sha256:c98f32a07be6",
+          "reasons": [
+            "sod-sales-cannot-release-credit"
+          ]
+        }
+      },
+      "prev": "b78aabdcc3090a44665e77421870f5e938afde76d6fb46be813e81b3090f86d8",
+      "hash": "8b04d866153024a1339d08471c07135d6031cbda9bd46d14684d72d322130359",
+      "sig": "nntKqo_9vd6QGbrgld5oRAh5PqZ2wInHkarPxIZx0cVxVkh3jGTVeItxi7dLymhj_DQL24f0HCH341e0tmdZBw"
+    },
+    {
+      "seq": 6,
+      "ts_ms": 1796570600283,
+      "kind": "decision",
+      "body": {
+        "request": {
+          "spec_version": "0.1",
+          "request_id": "req-5737e5fe7683",
+          "actor": {
+            "agent": {
+              "id": "o2c-assistant",
+              "model": "claude-opus-5-5"
+            },
+            "on_behalf_of": {
+              "id": "u-1007",
+              "roles": [
+                "ar_clerk"
+              ]
+            }
+          },
+          "action": {
+            "verb": "update",
+            "name": "sales_order.remove_delivery_block",
+            "tool": "remove_delivery_block"
+          },
+          "resource": {
+            "system": "sap-s4-sandbox",
+            "type": "sales_order",
+            "id": "4500012347"
+          },
+          "amount": {
+            "value": 46200.0,
+            "currency": "EUR"
+          },
+          "attributes": {
+            "company_code": "1000",
+            "customer": "C-100231",
+            "customer_risk_class": "C"
+          },
+          "justification": "Export papers received"
+        },
+        "decision": {
+          "spec_version": "0.1",
+          "request_id": "req-5737e5fe7683",
+          "outcome": "allow",
+          "policy_version": "sha256:c98f32a07be6",
+          "reasons": [
+            "delivery-unblock-allowed"
+          ],
+          "obligations": [
+            {
+              "type": "attach_change_id"
+            }
+          ]
+        }
+      },
+      "prev": "8b04d866153024a1339d08471c07135d6031cbda9bd46d14684d72d322130359",
+      "hash": "d7baf4d6d2def19bf55fd3647cc0e94208f1a57e2772eefdcba68260dd88a1fb",
+      "sig": "YxNmB7CuN5-GuAFrC6W3ylc3k6yC2BRLhPE9Fyj8yVm4Ql2d5gDWfmK4s872Zr-Djk1bQtrk8CvQkR0ZVSp7BQ"
+    },
+    {
+      "seq": 7,
+      "ts_ms": 1796570600284,
+      "kind": "outcome",
+      "body": {
+        "request_id": "req-5737e5fe7683",
+        "status": "applied",
+        "change_id": "CHG-000002",
+        "system": "sap-s4-sandbox"
+      },
+      "prev": "d7baf4d6d2def19bf55fd3647cc0e94208f1a57e2772eefdcba68260dd88a1fb",
+      "hash": "b07f5ebfd8f49b31391641d75759b227ef41f51082e13d6a958f950eeb87b81e",
+      "sig": "4OZ4KCADkTBNVnPorUoJLrmqN2q_2vrDHmp_hC_llMCURD3dI6_uX3WTSGRalgZAjUGbvncJjqyHTTmJza7XDQ"
+    },
+    {
+      "seq": 8,
+      "ts_ms": 1796570600861,
+      "kind": "decision",
+      "body": {
+        "request": {
+          "spec_version": "0.1",
+          "request_id": "req-1ecf32fc4cd5",
+          "actor": {
+            "agent": {
+              "id": "o2c-assistant",
+              "model": "claude-opus-5-5"
+            },
+            "on_behalf_of": {
+              "id": "u-1007",
+              "roles": [
+                "ar_clerk"
+              ]
+            }
+          },
+          "action": {
+            "verb": "release",
+            "name": "sales_order.release_credit_block",
+            "tool": "release_credit_block"
+          },
+          "resource": {
+            "system": "sap-s4-sandbox",
+            "type": "sales_order",
+            "id": "4500012345"
+          },
+          "amount": {
+            "value": 184000.0,
+            "currency": "EUR"
+          },
+          "attributes": {
+            "company_code": "1000",
+            "customer": "C-100231",
+            "customer_risk_class": "C"
+          },
+          "justification": "Overdue invoice 9000123 paid today",
+          "approval_token": "v1.eyJhcHByb3ZhbF9pZCI6ImFwci05NTU5ZGQ5ZiIsImFwcHJvdmVyIjoidS0zMDAxIiwiZ3JvdXAiOiJjcmVkaXQtbWFuYWdlbWVudCIsImZpbmdlcnByaW50IjoiMzRkMzU4MDAwOTdlMmZkMzY5MTY2MzQyNTFlMzIyMDExNmE1NDY1MmM3YjYzODMwZjZiMmUyN2FiOWMyZWJiMiIsImV4cCI6MTc5NjY1NzAwMH0.Id7K8CWGxIj3Zf2-H3nF30nvu4Vp0QrrrrIW_olCyK2g-3gM5hPMs2unD9YzGdRc2DrEA6dmIRftDmPYip5QCw"
+        },
+        "decision": {
+          "spec_version": "0.1",
+          "request_id": "req-1ecf32fc4cd5",
+          "outcome": "allow",
+          "policy_version": "sha256:c98f32a07be6",
+          "reasons": [
+            "credit-release-allowed"
+          ],
+          "obligations": [
+            {
+              "type": "attach_change_id"
+            }
+          ],
+          "approved_by": {
+            "approval_id": "apr-9559dd9f",
+            "approver": "u-3001",
+            "group": "credit-management"
+          }
+        }
+      },
+      "prev": "b07f5ebfd8f49b31391641d75759b227ef41f51082e13d6a958f950eeb87b81e",
+      "hash": "177c3eb3033c4ca4682afcc108f96224ffe69e646d47744cf4bba914da83521c",
+      "sig": "MFrtjob_logddNmV5TYgCcNWcJkTn3aGYptGggtKvkvPAp4SNPnrw6BlIAUJpxVSnTLBe4sf7vnR629IFN_SBQ"
+    },
+    {
+      "seq": 9,
+      "ts_ms": 1796570600861,
+      "kind": "outcome",
+      "body": {
+        "request_id": "req-1ecf32fc4cd5",
+        "status": "applied",
+        "change_id": "CHG-000003",
+        "system": "sap-s4-sandbox"
+      },
+      "prev": "177c3eb3033c4ca4682afcc108f96224ffe69e646d47744cf4bba914da83521c",
+      "hash": "9c9c6b426c02e440a58c79ce8b6f620f78c288a63526022a1c9b0a013531ef97",
+      "sig": "N5-1NJiiLZxsXcF5LMO_z7s6i80wJO1LubA1AY_pTurBJ4vRqt1O1OYDaj6fPpBNziT4VgkFdaMhuXlzewy_Ag"
+    }
+  ],
+  "verify": "OK: 9 records, chain and signatures intact"
+}

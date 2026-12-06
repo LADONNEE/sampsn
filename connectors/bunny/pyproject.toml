@@ -1,0 +1,21 @@
+[project]
+name = "bunny-connector"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "bunny.net CDN MCP server (storage deploys, cache purge, DNS) guarded by the SAMPSN decision engine"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3,<3", "action-firewall-sdk"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+bunny-mcp = "bunny_connector.server:main"
+bunny-fake-api = "bunny_connector.fake_api:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["bunny_connector*"]

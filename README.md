@@ -30,7 +30,7 @@ spec/          ActionRequest + Decision schemas (JSON Schema, protobuf), version
 policies/      Starter Cedar packs: amount limits, four-eyes, SoD, reason required   <- M0 sample
 pdp/           Rust decision service: ext_authz, HTTP, Cedar, approval tokens, audit  <- M1, M3 (done)
 sdk/           Connector SDK (Python: Guard, engine + approvals clients)              <- M4 (done)
-connectors/    sap-o2c (M2), salesforce (M4)                                          <- done
+connectors/    sap-o2c (M2), salesforce (M4), bunny (CDN deploys)                     <- done
 approvals/     TypeScript approvals service: queue, four-eyes, webhooks, inbox  <- M3 (done)
 deploy/        Helm chart, Docker Compose
 examples/      agentgateway config + MCP mapping (M1); o2c-demo with Claude agent (M2)
@@ -40,6 +40,10 @@ examples/      agentgateway config + MCP mapping (M1); o2c-demo with Claude agen
 
 Full demo in one command: `examples/o2c-demo/run.sh --all` runs SAP and Salesforce through the same
 engine, approvals service and audit log (see [examples/o2c-demo](examples/o2c-demo/)).
+
+Deploying a website with an agent you don't fully trust: `examples/cdn-deploy/run.sh` puts SAMPSN in
+front of bunny.net (uploads to one storage zone allowed, DNS changes wait for the domain owner, deleting
+zones or reading keys denied, `.env` files never reach the CDN). See [connectors/bunny](connectors/bunny/).
 
 Engine only:
 

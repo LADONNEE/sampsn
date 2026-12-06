@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: "22"
       - run: cargo build -p action-firewall-pdp
-      - run: pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce
+      - run: pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce -e connectors/bunny
       - name: Connector tests, SAP and Salesforce (unit + end to end with engine, approvals and audit)
         run: pytest -q connectors
       - name: Full demo, SAP and Salesforce (approval loops + audit verification)
@@ -61,6 +61,12 @@ jobs:
         run: |
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           examples/o2c-demo/run.sh --all | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: CDN deploy demo (bunny.net connector, local stand-in for the API)
+        shell: bash  # -o pipefail
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          examples/cdn-deploy/run.sh | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
   approvals:
     runs-on: ubuntu-latest
