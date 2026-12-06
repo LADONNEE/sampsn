@@ -1,0 +1,15 @@
+action-firewall {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+
+Decision engine (HTTP):    http://{{ include "af.fullname" . }}-pdp.{{ .Release.Namespace }}:8181
+Envoy ext_authz (gRPC):    {{ include "af.fullname" . }}-pdp.{{ .Release.Namespace }}:9000
+{{- if .Values.approvals.enabled }}
+Approvals inbox and API:   http://{{ include "af.fullname" . }}-approvals.{{ .Release.Namespace }}:8282
+{{- end }}
+
+Point your agent gateway's extAuthz at the gRPC address, or your connectors at PDP_URL / APPROVALS_URL.
+Licence status: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "af.fullname" . }}-pdp 8181 && curl localhost:8181/healthz
+Verify an audit log (the image has no shell or tar, so run the check inside the pod):
+  kubectl -n {{ .Release.Namespace }} exec {{ include "af.fullname" . }}-pdp-0 -- /usr/local/bin/pdp audit-verify /var/lib/action-firewall/audit.jsonl <audit public key>
+{{- if .Values.pdp.audit.checkpoint.signer }}
+  add: --checkpoint-key "<PEM public key of {{ .Values.pdp.audit.checkpoint.key }}>"  (see docs/enterprise.md)
+{{- end }}

@@ -1,0 +1,8 @@
+target/
+node_modules/
+.venv/
+__pycache__/
+.env
+/target
+*.egg-info/
+.pytest_cache/

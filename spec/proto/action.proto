@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package actionfirewall.v0;
+
+// Mirrors spec/action-request.schema.json and spec/decision.schema.json (v0.1).
+
+message Agent { string id = 1; string model = 2; string run_id = 3; }
+message Principal { string id = 1; repeated string roles = 2; string department = 3; }
+message Actor { Agent agent = 1; Principal on_behalf_of = 2; }
+message Action { string verb = 1; string name = 2; string tool = 3; }
+message Resource { string system = 1; string type = 2; string id = 3; }
+message Amount { double value = 1; string currency = 2; }
+message Context { string timestamp = 1; string environment = 2; string session_id = 3; }
+
+message ActionRequest {
+  string spec_version = 1;
+  string request_id = 2;
+  Actor actor = 3;
+  Action action = 4;
+  Resource resource = 5;
+  Amount amount = 6;
+  map<string, string> attributes = 7;
+  string justification = 8;
+  string approval_token = 9;
+  Context context = 10;
+}
+
+enum Outcome { OUTCOME_UNSPECIFIED = 0; ALLOW = 1; DENY = 2; REQUIRE_APPROVAL = 3; }
+
+message Approval { string approver_group = 1; int32 sla_minutes = 2; string message = 3; }
+message Obligation { string type = 1; string target = 2; }
+
+message Decision {
+  string spec_version = 1;
+  string request_id = 2;
+  Outcome outcome = 3;
+  string policy_version = 4;
+  repeated string reasons = 5;
+  Approval approval = 6;
+  repeated Obligation obligations = 7;
+}
+
+service DecisionService {
+  rpc Decide(ActionRequest) returns (Decision);
+}

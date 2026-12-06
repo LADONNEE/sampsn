@@ -1,0 +1,14 @@
+[
+  {"sales_order": "4500012345", "customer": "C-100231", "customer_name": "Nordwerk Maschinenbau GmbH", "customer_risk_class": "C",
+   "company_code": "1000", "net_value": 184000.00, "currency": "EUR", "created_by": "u-2001",
+   "credit_block": true, "delivery_block": null, "overdue_invoices": ["9000123"]},
+  {"sales_order": "4500012346", "customer": "C-100877", "customer_name": "Atelier Lumiere SARL", "customer_risk_class": "A",
+   "company_code": "2000", "net_value": 12850.50, "currency": "EUR", "created_by": "u-2002",
+   "credit_block": true, "delivery_block": null, "overdue_invoices": []},
+  {"sales_order": "4500012347", "customer": "C-100231", "customer_name": "Nordwerk Maschinenbau GmbH", "customer_risk_class": "C",
+   "company_code": "1000", "net_value": 46200.00, "currency": "EUR", "created_by": "u-2001",
+   "credit_block": false, "delivery_block": "01", "overdue_invoices": []},
+  {"sales_order": "4500012348", "customer": "C-101450", "customer_name": "Fjord Logistics AS", "customer_risk_class": "B",
+   "company_code": "3000", "net_value": 73900.00, "currency": "EUR", "created_by": "u-2003",
+   "credit_block": true, "delivery_block": "02", "overdue_invoices": ["9000177", "9000181"]}
+]

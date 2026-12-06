@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/LADONNEE/action-firewall-core/spec/action-request.schema.json",
+  "title": "ActionRequest",
+  "description": "A tool call by an AI agent, normalised into a vendor-neutral shape.",
+  "type": "object",
+  "required": ["spec_version", "request_id", "actor", "action", "resource"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_version": { "type": "string", "const": "0.1" },
+    "request_id": { "type": "string", "minLength": 1 },
+    "actor": {
+      "type": "object",
+      "required": ["agent"],
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "type": "object",
+          "required": ["id"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "description": "Agent identity, e.g. o2c-assistant@v3" },
+            "model": { "type": "string" },
+            "run_id": { "type": "string" }
+          }
+        },
+        "on_behalf_of": {
+          "type": "object",
+          "description": "The human the agent acts for, from OAuth/OIDC token exchange.",
+          "required": ["id"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string" },
+            "roles": { "type": "array", "items": { "type": "string" } },
+            "department": { "type": "string" }
+          }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["verb", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "verb": { "type": "string", "enum": ["read", "create", "update", "delete", "release", "approve", "pay", "send", "execute"] },
+        "name": { "type": "string", "description": "Namespaced action, e.g. sales_order.release_credit_block" },
+        "tool": { "type": "string", "description": "Original MCP tool name" }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["system", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "system": { "type": "string", "description": "Target system id, e.g. sap-s4-prod" },
+        "type": { "type": "string", "description": "e.g. sales_order" },
+        "id": { "type": "string" }
+      }
+    },
+    "amount": {
+      "type": "object",
+      "required": ["value", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      }
+    },
+    "attributes": {
+      "type": "object",
+      "description": "Connector-supplied business context, e.g. company_code, customer_risk_class.",
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    },
+    "justification": { "type": "string", "description": "Reason supplied by the agent." },
+    "approval_token": { "type": "string", "description": "Signed token from a prior require_approval decision." },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timestamp": { "type": "string", "format": "date-time" },
+        "environment": { "type": "string", "enum": ["dev", "test", "prod"] },
+        "session_id": { "type": "string" }
+      }
+    }
+  }
+}

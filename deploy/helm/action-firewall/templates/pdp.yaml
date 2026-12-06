@@ -1,0 +1,169 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "af.fullname" . }}-pdp
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pdp
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: pdp
+  ports:
+    - { name: http, port: 8181, targetPort: http }
+    - { name: grpc-extauthz, port: 9000, targetPort: grpc, appProtocol: grpc }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "af.fullname" . }}-pdp
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pdp
+spec:
+  serviceName: {{ include "af.fullname" . }}-pdp
+  replicas: {{ .Values.pdp.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: pdp
+  template:
+    metadata:
+      labels: {{- include "af.labels" . | nindent 8 }}
+        app.kubernetes.io/component: pdp
+        {{- with .Values.pdp.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/policies: {{ include (print $.Template.BasePath "/policies-configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "af.pdpServiceAccount" . }}
+      securityContext: { fsGroup: 65532 }
+      containers:
+        - name: pdp
+          image: {{ include "af.image" (dict "root" . "name" "pdp") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: PDP_POLICY_DIR, value: /etc/action-firewall/policies }
+            - { name: RUST_LOG, value: {{ .Values.pdp.logLevel | quote }} }
+            {{- if not (has .Values.pdp.mode (list "enforce" "shadow")) }}{{ fail "pdp.mode must be enforce or shadow" }}{{ end }}
+            - { name: PDP_MODE, value: {{ .Values.pdp.mode | quote }} }
+            {{- include "af.dbEnv" (dict "root" . "prefix" "PDP") | nindent 12 }}
+            {{- include "af.otelEnv" (dict "root" . "service" .Values.otel.serviceName) | nindent 12 }}
+            - { name: PDP_TOTALS_MAX_ENTRIES, value: {{ .Values.pdp.totals.maxEntries | int64 | toString | quote }} }
+            {{- with .Values.pdp.shadowSystems }}
+            - { name: PDP_SHADOW_SYSTEMS, value: {{ join "," . | quote }} }
+            {{- end }}
+            - name: PDP_APPROVAL_PUBKEYS
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: approval-public-key } }
+            {{- if .Values.approvals.enabled }}
+            # Single-use approvals: redeem each approval at the approvals service when allowing.
+            - { name: PDP_APPROVALS_URL, value: "http://{{ include "af.fullname" . }}-approvals:8282" }
+            - name: PDP_APPROVALS_REDEEM_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: approvals-redeem-token } }
+            {{- end }}
+            - name: PDP_LICENSE
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: license, optional: true } }
+            {{- if .Values.pdp.audit.enabled }}
+            - { name: PDP_AUDIT_LOG, value: /var/lib/action-firewall/audit.jsonl }
+            - name: PDP_AUDIT_KEY
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: audit-signing-seed, optional: {{ not (empty .Values.pdp.audit.checkpoint.signer) }} } }
+            {{- with .Values.pdp.audit.checkpoint }}
+            {{- if .signer }}
+            {{- if not .key }}{{ fail "pdp.audit.checkpoint.key is required with a signer" }}{{ end }}
+            - { name: PDP_AUDIT_CHECKPOINT_SIGNER, value: {{ .signer | quote }} }
+            - { name: PDP_AUDIT_CHECKPOINT_KEY, value: {{ .key | quote }} }
+            - { name: PDP_AUDIT_CHECKPOINT_INTERVAL_SECS, value: {{ .intervalSeconds | quote }} }
+            {{- range $k, $v := .env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.pdp.mapping }}
+            - { name: PDP_MAPPING, value: /etc/action-firewall/mapping/mapping.json }
+            {{- end }}
+            {{- with .Values.pdp.spiffe }}
+            {{- if .enabled }}
+            {{- if not .trustDomain }}{{ fail "pdp.spiffe.trustDomain is required" }}{{ end }}
+            - { name: PDP_TLS_CERT, value: /svid/svid.pem }
+            - { name: PDP_TLS_KEY, value: /svid/svid_key.pem }
+            - { name: PDP_TLS_BUNDLE, value: /svid/bundle.pem }
+            - { name: PDP_HEALTH_ADDR, value: "0.0.0.0:8182" }
+            - { name: PDP_SPIFFE_TRUST_DOMAIN, value: {{ .trustDomain | quote }} }
+            - { name: PDP_SPIFFE_AGENT_PREFIX, value: {{ .agentPrefix | quote }} }
+            - { name: PDP_SPIFFE_TRUSTED_CALLERS, value: {{ join "," .trustedCallers | quote }} }
+            - { name: PDP_SPIFFE_REQUIRE_AGENT, value: {{ .requireAgent | quote }} }
+            {{- end }}
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 8181 }
+            - { name: grpc, containerPort: 9000 }
+            {{- if .Values.pdp.spiffe.enabled }}
+            - { name: health, containerPort: 8182 }
+          readinessProbe: { httpGet: { path: /healthz, port: health }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: health }, periodSeconds: 10, failureThreshold: 6 }
+            {{- else }}
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10, failureThreshold: 6 }
+            {{- end }}
+          resources: {{- toYaml .Values.pdp.resources | nindent 12 }}
+          securityContext: {{- include "af.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: policies, mountPath: /etc/action-firewall/policies, readOnly: true }
+            {{- if .Values.pdp.mapping }}
+            - { name: mapping, mountPath: /etc/action-firewall/mapping, readOnly: true }
+            {{- end }}
+            {{- if .Values.pdp.audit.enabled }}
+            - { name: audit, mountPath: /var/lib/action-firewall }
+            {{- end }}
+            {{- include "af.dbMount" . | nindent 12 }}
+            {{- if .Values.pdp.spiffe.enabled }}
+            - { name: svid, mountPath: /svid, readOnly: true }
+        {{- include "af.spiffeHelper" (dict "root" . "uid" 65532) | nindent 8 }}
+            {{- end }}
+      volumes:
+        - name: policies
+          configMap: { name: {{ include "af.fullname" . }}-policies }
+        {{- include "af.dbVolume" . | nindent 8 }}
+        {{- if .Values.pdp.spiffe.enabled }}
+        {{- include "af.spiffeVolumes" . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.pdp.mapping }}
+        - name: mapping
+          configMap: { name: {{ include "af.fullname" . }}-mapping }
+        {{- end }}
+      {{- with .Values.pdp.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.pdp.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.pdp.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.pdp.audit.enabled }}
+  volumeClaimTemplates:
+    - metadata: { name: audit }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.pdp.audit.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: { requests: { storage: {{ .Values.pdp.audit.size }} } }
+  {{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "af.fullname" . }}-pdp
+  labels: {{- include "af.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdp.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: pdp

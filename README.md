@@ -1,0 +1,77 @@
+# action-firewall
+
+A vendor-neutral policy, approval and audit engine for AI agent actions.
+
+Agent gateways (agentgateway, Envoy, Kong) already handle authentication, routing and tool allow-lists.
+This project adds the missing business layer: rules on the **content** of a tool call
+(amount, customer, company code), segregation of duties, four-eyes approval and tamper-evident audit,
+for any system an agent can reach (SAP, Salesforce, Jira, ServiceNow, bank APIs).
+
+> Community edition, Apache 2.0. Working name; the product name is still open.
+> An Enterprise edition from LADONNEE Consulting adds hardened security, high availability and
+> ERP rule packs: see [docs/enterprise.md](docs/enterprise.md).
+
+## How it works
+
+1. **Intercept at the protocol.** The gateway sends every MCP tool call to the decision engine over the Envoy `ext_authz` API.
+2. **Normalise.** A connector maps the call to one generic `ActionRequest` and adds missing context, such as the order amount.
+3. **Decide.** Cedar policies return `allow`, `deny` or `require_approval`. Approvals go to Teams, Slack or email.
+4. **Prove.** Every decision, approver and resulting change id goes to OpenTelemetry and a signed, append-only log.
+
+The core never sees SAP or Salesforce objects, only the action model in [`spec/`](spec/).
+System knowledge lives in connectors and rule packs.
+
+## Repository layout
+
+```
+spec/          ActionRequest + Decision schemas (JSON Schema, protobuf), versioned   <- M0
+policies/      Starter Cedar packs: amount limits, four-eyes, SoD, reason required   <- M0 sample
+pdp/           Rust decision service: ext_authz, HTTP, Cedar, approval tokens, audit  <- M1, M3 (done)
+sdk/           Connector SDK (Python: Guard, engine + approvals clients)              <- M4 (done)
+connectors/    sap-o2c (M2), salesforce (M4)                                          <- done
+approvals/     TypeScript approvals service: queue, four-eyes, webhooks, inbox  <- M3 (done)
+deploy/        Helm chart, Docker Compose
+examples/      agentgateway config + MCP mapping (M1); o2c-demo with Claude agent (M2)
+```
+
+## Try it
+
+Full demo in one command: `examples/o2c-demo/run.sh --all` runs SAP and Salesforce through the same
+engine, approvals service and audit log (see [examples/o2c-demo](examples/o2c-demo/)).
+
+Engine only:
+
+```
+cargo test
+PDP_MAPPING=examples/agentgateway/mapping.json cargo run --release -p action-firewall-pdp
+curl -s localhost:8181/v0/decide -H 'content-type: application/json' -d @spec/examples/credit-release.request.json
+```
+
+The answer is `require_approval` by `credit-management`. Details: [pdp/README.md](pdp/README.md).
+
+Install: [docs/install.md](docs/install.md). Approvals (single use, company sign-in): [docs/approvals.md](docs/approvals.md). Shadow mode for pilots (record, don't block): [docs/shadow-mode.md](docs/shadow-mode.md). Per-agent daily and hourly caps: [docs/running-totals.md](docs/running-totals.md). High availability with Postgres: [docs/enterprise.md](docs/enterprise.md). Traces and metrics (OpenTelemetry): [docs/observability.md](docs/observability.md). Real-cloud test plan (KMS, Postgres): [docs/enterprise.md](docs/enterprise.md).
+
+Full design: [docs/architecture.md](docs/architecture.md).
+
+## Editions
+
+| | Community (this repository) | Enterprise |
+|---|---|---|
+| Licence | Apache 2.0 | Commercial, from LADONNEE Consulting |
+| Engine, action format, gateway integration, Python SDK | yes | yes |
+| Approvals with four-eyes, single use, webhook notifications | yes | yes |
+| Signed, hash-chained audit log; shadow mode; OpenTelemetry | yes | yes |
+| Running totals (per-agent caps) | one replica | shared by every replica (Postgres) |
+| Company sign-in for approvers (OIDC) | | yes |
+| Agent identity with SPIFFE/SPIRE, mutual TLS | | yes |
+| Audit checkpoints signed by AWS KMS, Azure Key Vault/HSM, Google Cloud KMS | | yes |
+| ERP rule packs, production SAP and Salesforce connectors, support | | yes |
+
+The Community binaries refuse to start with an Enterprise-only setting rather than run without
+the protection it asks for. Details: [docs/enterprise.md](docs/enterprise.md).
+
+## Contributing, security, licence
+
+Contributions are welcome under a CLA: see [CONTRIBUTING.md](CONTRIBUTING.md). Report
+vulnerabilities privately: [SECURITY.md](SECURITY.md). Licensed under the
+[Apache License 2.0](LICENSE); the product name is covered by [TRADEMARKS.md](TRADEMARKS.md).

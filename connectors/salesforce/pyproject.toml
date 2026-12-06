@@ -1,0 +1,23 @@
+[project]
+name = "sf-connector"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "Salesforce opportunity MCP server guarded by the action-firewall decision engine"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3,<3", "action-firewall-sdk"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sf-mcp = "sf_connector.server:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sf_connector*"]
+
+[tool.setuptools.package-data]
+sf_connector = ["data/*.json"]

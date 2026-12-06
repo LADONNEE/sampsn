@@ -1,0 +1,10 @@
+apiVersion: v2
+name: action-firewall
+description: Policy, approval and audit engine for AI agent actions (runs entirely in your cluster)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/LADONNEE/action-firewall-core
+maintainers:
+  - name: LADONNEE
+keywords: [ai-agents, mcp, policy, cedar, approvals, audit, envoy, ext-authz]

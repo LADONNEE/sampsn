@@ -1,0 +1,179 @@
+{{- if .Values.approvals.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "af.fullname" . }}-approvals
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: approvals
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: approvals
+  ports:
+    - { name: http, port: 8282, targetPort: http }
+    {{- if .Values.pdp.spiffe.enabled }}
+    - { name: mtls, port: 8283, targetPort: mtls }
+    {{- end }}
+{{- /* Kept while migrating to Postgres; never deleted by Helm, so switching cannot lose records. */}}
+{{- if or (not .Values.database.enabled) .Values.approvals.migrateFromFile }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "af.fullname" . }}-approvals
+  labels: {{- include "af.labels" . | nindent 4 }}
+  annotations: { helm.sh/resource-policy: keep }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.approvals.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ .Values.approvals.persistence.size }} } }
+{{- end }}
+{{- if and .Values.approvals.migrateFromFile (not .Values.database.enabled) }}{{ fail "approvals.migrateFromFile needs database.enabled" }}{{ end }}
+{{- if and (gt (int .Values.approvals.replicas) 1) (not .Values.database.enabled) }}{{ fail "approvals.replicas > 1 needs database.enabled (Postgres)" }}{{ end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "af.fullname" . }}-approvals
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: approvals
+spec:
+  {{- if .Values.database.enabled }}
+  replicas: {{ .Values.approvals.replicas }}
+  {{- else }}
+  replicas: 1
+  strategy: { type: Recreate }
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: approvals
+  template:
+    metadata:
+      labels: {{- include "af.labels" . | nindent 8 }}
+        app.kubernetes.io/component: approvals
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      containers:
+        - name: approvals
+          image: {{ include "af.image" (dict "root" . "name" "approvals") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- if .Values.database.enabled }}
+            {{- include "af.dbEnv" (dict "root" . "prefix" "APPROVALS") | nindent 12 }}
+            {{- else }}
+            - { name: APPROVALS_STORE, value: /data/approvals.json }
+            {{- end }}
+            {{- include "af.otelEnv" (dict "root" . "service" "action-firewall-approvals") | nindent 12 }}
+            - { name: APPROVAL_TOKEN_TTL_HOURS, value: {{ .Values.approvals.tokenTtlHours | quote }} }
+            - { name: APPROVALS_PUBLIC_URL, value: {{ .Values.approvals.publicUrl | default "http://localhost:8282" | quote }} }
+            {{- with .Values.approvals.webhookUrl }}
+            - { name: APPROVAL_WEBHOOK_URL, value: {{ . | quote }} }
+            {{- end }}
+            - name: APPROVAL_SIGNING_SEED
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: approval-signing-seed } }
+            - name: APPROVERS
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: approvers } }
+            - name: APPROVALS_REDEEM_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" . }}, key: approvals-redeem-token } }
+            {{- with .Values.approvals.oidc }}
+            {{- if .enabled }}
+            {{- if or (not .issuer) (not .clientId) (not $.Values.approvals.publicUrl) }}{{ fail "approvals.oidc needs issuer, clientId and approvals.publicUrl (https://... where people open the inbox)" }}{{ end }}
+            - { name: OIDC_ISSUER, value: {{ .issuer | quote }} }
+            - { name: OIDC_CLIENT_ID, value: {{ .clientId | quote }} }
+            - { name: OIDC_USER_CLAIM, value: {{ .userClaim | quote }} }
+            - { name: OIDC_GROUPS_CLAIM, value: {{ .groupsClaim | quote }} }
+            - { name: OIDC_GROUP_MAP, value: {{ toJson .groupMap | quote }} }
+            - { name: OIDC_APPROVERS, value: {{ toJson .approvers | quote }} }
+            - { name: APPROVERS_ALLOW_TOKENS, value: {{ .allowBearerTokens | quote }} }
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" $ }}, key: oidc-client-secret } }
+            - name: APPROVALS_SESSION_SECRET
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" $ }}, key: approvals-session-secret } }
+            {{- end }}
+            {{- end }}
+            {{- if .Values.pdp.spiffe.enabled }}
+            {{- if not .Values.approvals.spiffeCallers }}{{ fail "approvals.spiffeCallers is required with pdp.spiffe.enabled (or set approvals.enabled=false)" }}{{ end }}
+            - { name: APPROVALS_TLS_CERT, value: /svid/svid.pem }
+            - { name: APPROVALS_TLS_KEY, value: /svid/svid_key.pem }
+            - { name: APPROVALS_TLS_BUNDLE, value: /svid/bundle.pem }
+            - { name: APPROVALS_SPIFFE_CALLERS, value: {{ join "," .Values.approvals.spiffeCallers | quote }} }
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 8282 }
+            {{- if .Values.pdp.spiffe.enabled }}
+            - { name: mtls, containerPort: 8283 }
+            {{- end }}
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10, failureThreshold: 6 }
+          resources: {{- toYaml .Values.approvals.resources | nindent 12 }}
+          securityContext: {{- include "af.securityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.database.enabled }}
+            {{- include "af.dbMount" . | nindent 12 }}
+            {{- else }}
+            - { name: data, mountPath: /data }
+            {{- end }}
+            {{- if .Values.pdp.spiffe.enabled }}
+            - { name: svid, mountPath: /svid, readOnly: true }
+        {{- include "af.spiffeHelper" (dict "root" . "uid" 1000) | nindent 8 }}
+            {{- end }}
+      volumes:
+        {{- if .Values.database.enabled }}
+        {{- include "af.dbVolume" . | nindent 8 }}
+        {{- else }}
+        - name: data
+          persistentVolumeClaim: { claimName: {{ include "af.fullname" . }}-approvals }
+        {{- end }}
+        {{- if .Values.pdp.spiffe.enabled }}
+        {{- include "af.spiffeVolumes" . | nindent 8 }}
+        {{- end }}
+{{- if and .Values.database.enabled .Values.approvals.migrateFromFile }}
+---
+# Copies the JSON file store into Postgres after each install/upgrade. Idempotent: records already
+# in the database are left as they are. See docs/enterprise.md.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "af.fullname" . }}-approvals-migrate
+  labels: {{- include "af.labels" . | nindent 4 }}
+    app.kubernetes.io/component: approvals-migrate
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: {{- include "af.labels" . | nindent 8 }}
+        app.kubernetes.io/component: approvals-migrate
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      containers:
+        - name: migrate
+          image: {{ include "af.image" (dict "root" . "name" "approvals") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "src/ee/migrate.ts", "/data/approvals.json"]
+          env:
+            {{- include "af.dbEnv" (dict "root" . "prefix" "APPROVALS") | nindent 12 }}
+          securityContext: {{- include "af.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data, readOnly: true }
+            {{- include "af.dbMount" . | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: {{ include "af.fullname" . }}-approvals }
+        {{- include "af.dbVolume" . | nindent 8 }}
+{{- end }}
+{{- end }}

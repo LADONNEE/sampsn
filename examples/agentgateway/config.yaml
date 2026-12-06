@@ -1,0 +1,18 @@
+# agentgateway in front of an MCP server, with every request checked by the PDP.
+# Verify field names against your agentgateway version:
+# https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/external-authz/
+mcp:
+  port: 3000
+  policies:
+    extAuthz:
+      host: localhost:9000
+      protocol:
+        grpc: {}
+      includeRequestBody:
+        maxRequestBytes: 65536
+      failureMode:
+        denyWithStatus: 503
+  targets:
+  - name: sap-o2c
+    mcp:
+      host: http://localhost:8080/mcp

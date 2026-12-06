@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/LADONNEE/action-firewall-core/spec/decision.schema.json",
+  "title": "Decision",
+  "type": "object",
+  "required": [
+    "spec_version",
+    "request_id",
+    "outcome",
+    "policy_version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "deny",
+        "require_approval"
+      ]
+    },
+    "policy_version": {
+      "type": "string",
+      "description": "Hash or tag of the policy set evaluated."
+    },
+    "reasons": {
+      "type": "array",
+      "description": "Ids of the policies that determined the outcome.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "approver_group"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "approver_group": {
+          "type": "string"
+        },
+        "sla_minutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string",
+          "description": "SHA-256 over the action fields an approval token is bound to."
+        }
+      }
+    },
+    "obligations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "redact_field",
+              "attach_change_id",
+              "notify"
+            ]
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "description": "Evaluation errors; any error makes the outcome deny (fail closed).",
+      "items": {
+        "type": "string"
+      }
+    },
+    "approved_by": {
+      "type": "object",
+      "required": [
+        "approval_id",
+        "approver",
+        "group"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "type": "string"
+        },
+        "approver": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        }
+      },
+      "description": "Present when a valid approval token was presented."
+    },
+    "shadow": {
+      "type": "object",
+      "required": [
+        "would_be"
+      ],
+      "additionalProperties": false,
+      "description": "Present in shadow mode: the action is let through (outcome allow) and this says what enforcement would have answered.",
+      "properties": {
+        "would_be": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "require_approval"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "outcome": {
+        "const": "require_approval"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "approval"
+    ]
+  }
+}

@@ -1,0 +1,195 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install check-jsonschema==0.29.4
+      - name: Validate example requests
+        run: check-jsonschema --schemafile spec/action-request.schema.json spec/examples/*.request.json
+      - name: Validate example decisions
+        run: check-jsonschema --schemafile spec/decision.schema.json spec/examples/*.decision.json
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+      - run: buf build spec/proto
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-deny }
+      - run: cargo deny check licenses
+      - run: cargo test --all
+      - name: Latency benchmark
+        shell: bash  # -o pipefail
+        run: cargo run --release -p action-firewall-pdp --example latency | tee -a "$GITHUB_STEP_SUMMARY"
+  connectors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cargo build -p action-firewall-pdp
+      - run: pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce
+      - name: Connector tests, SAP and Salesforce (unit + end to end with engine, approvals and audit)
+        run: pytest -q connectors
+      - name: Full demo, SAP and Salesforce (approval loops + audit verification)
+        shell: bash  # -o pipefail
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          examples/o2c-demo/run.sh --all | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+  approvals:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: approvals
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chart policies match policies/starter
+        run: |
+          diff -r policies/starter deploy/helm/action-firewall/files/policies
+      - uses: azure/setup-helm@v4
+      - name: Helm lint and render
+        run: |
+          KEYS='--set secrets.approvalSigningSeed=x --set secrets.approvalPublicKey=x --set secrets.auditSigningSeed=x'
+          helm lint deploy/helm/action-firewall $KEYS
+          helm template t deploy/helm/action-firewall $KEYS > /dev/null
+          helm template t deploy/helm/action-firewall $KEYS --set pdp.mode=shadow --set 'pdp.shadowSystems={salesforce,sap-s4-prod}' | grep -A1 PDP_SHADOW_SYSTEMS | grep -q 'salesforce,sap-s4-prod'
+          if helm template t deploy/helm/action-firewall $KEYS --set pdp.mode=log-only > /dev/null 2>&1; then echo "expected to fail: helm template t deploy/helm/action-firewall $KEYS --set pdp."; exit 1; fi
+          # Postgres: env on both components, CA mounted, no approvals volume; replicas > 1 need it.
+          DB=$(helm template t deploy/helm/action-firewall $KEYS --set database.enabled=true --set database.url=postgres://x \
+                 --set database.ca=PEM --set approvals.replicas=3)
+          echo "$DB" | grep -q PDP_DATABASE_URL; echo "$DB" | grep -q APPROVALS_DATABASE_URL
+          echo "$DB" | grep -q APPROVALS_DATABASE_CA_FILE; echo "$DB" | grep -q 'replicas: 3'
+          if echo "$DB" | grep -q 'kind: PersistentVolumeClaim'; then echo "expected to fail: echo $DB | grep -q 'kind: PersistentVolumeClaim'"; exit 1; fi
+          if helm template t deploy/helm/action-firewall $KEYS --set approvals.replicas=2 > /dev/null 2>&1; then echo "expected to fail: helm template t deploy/helm/action-firewall $KEYS --set appr"; exit 1; fi
+          if helm template t deploy/helm/action-firewall $KEYS --set database.enabled=true > /dev/null 2>&1; then echo "expected to fail: helm template t deploy/helm/action-firewall $KEYS --set data"; exit 1; fi
+          if helm template t deploy/helm/action-firewall $KEYS --set approvals.migrateFromFile=true > /dev/null 2>&1; then echo "expected to fail: helm template t deploy/helm/action-firewall $KEYS --set appr"; exit 1; fi
+          MIG=$(helm template t deploy/helm/action-firewall $KEYS --set database.enabled=true --set database.url=postgres://x --set approvals.migrateFromFile=true)
+          echo "$MIG" | grep -q 'src/ee/migrate.ts'; echo "$MIG" | grep -q 'kind: PersistentVolumeClaim'; echo "$MIG" | grep -q 'helm.sh/resource-policy: keep'
+          helm template t deploy/helm/action-firewall $KEYS --set otel.endpoint=http://c:4318 --set otel.resourceAttributes=deployment.environment=ci \
+            | grep -A1 OTEL_RESOURCE_ATTRIBUTES | grep -q 'k8s.pod.name=$(POD_NAME),deployment.environment=ci'
+      - uses: docker/setup-buildx-action@v3
+      - name: Build images
+        run: |
+          docker build -f pdp/Dockerfile -t action-firewall-pdp:ci .
+          docker build -t action-firewall-approvals:ci approvals
+      - uses: helm/kind-action@v1
+        with: { cluster_name: af }
+      - name: Install the chart on a fresh cluster and make a decision through it
+        timeout-minutes: 10
+        run: |
+          kind load docker-image action-firewall-pdp:ci action-firewall-approvals:ci --name af
+          A=$(docker run --rm action-firewall-pdp:ci keygen); B=$(docker run --rm action-firewall-pdp:ci keygen)
+          # The Community images refuse Enterprise-only settings instead of running without them.
+          for V in PDP_DATABASE_URL PDP_SPIFFE_TRUST_DOMAIN PDP_TLS_CERT PDP_AUDIT_CHECKPOINT_SIGNER; do
+            if docker run --rm -e $V=x action-firewall-pdp:ci > /tmp/out 2>&1; then echo "$V accepted"; exit 1; fi
+            grep -q 'Enterprise edition' /tmp/out
+          done
+          for V in APPROVALS_DATABASE_URL OIDC_ISSUER APPROVALS_TLS_CERT; do
+            if docker run --rm -e APPROVAL_SIGNING_SEED="$(echo "$A" | sed -n 1p | awk '{print $NF}')" -e $V=x action-firewall-approvals:ci > /tmp/out 2>&1; then echo "$V accepted"; exit 1; fi
+            grep -q 'Enterprise edition' /tmp/out
+          done
+          helm install af deploy/helm/action-firewall -f deploy/helm/action-firewall/ci-values.yaml --wait --timeout 5m \
+            --set secrets.approvalSigningSeed=$(echo "$A" | sed -n 1p | awk '{print $NF}') \
+            --set secrets.approvalPublicKey=$(echo "$A" | sed -n 2p | awk '{print $NF}') \
+            --set secrets.auditSigningSeed=$(echo "$B" | sed -n 1p | awk '{print $NF}')
+          kubectl get pods -o wide
+          kubectl port-forward svc/af-action-firewall-pdp 8181 >/dev/null 2>&1 & PF=$!; sleep 3
+          curl -sf -m 10 localhost:8181/healthz | tee /dev/stderr | grep -q '"edition":"community"'
+          OUT=$(curl -sf -m 10 localhost:8181/v0/decide -H 'content-type: application/json' -d @spec/examples/credit-release.request.json)
+          echo "$OUT"; echo "$OUT" | grep -q '"outcome":"require_approval"'
+          OK=no
+          for p in 0 1; do
+            V=$(kubectl exec af-action-firewall-pdp-$p -- /usr/local/bin/pdp audit-verify /var/lib/action-firewall/audit.jsonl)
+            echo "pdp-$p: $V"
+            echo "$V" | grep -q '^OK: [1-9]' && OK=yes
+          done
+          test $OK = yes
+          kill $PF
+          # Shadow mode for this system: the same request goes through, the audit keeps the real answer.
+          helm upgrade af deploy/helm/action-firewall --reuse-values --set 'pdp.shadowSystems={sap-s4-prod}' --wait --timeout 5m
+          kubectl rollout status statefulset/af-action-firewall-pdp --timeout=3m
+          kubectl port-forward svc/af-action-firewall-pdp 8181 >/dev/null 2>&1 & PF=$!; sleep 3
+          curl -sf -m 10 localhost:8181/healthz | tee /dev/stderr | grep -q '"mode":"mixed"'
+          curl -sf -m 10 localhost:8181/healthz | grep -q '"running_totals":'
+          OUT=$(curl -sf -m 10 localhost:8181/v0/decide -H 'content-type: application/json' -d @spec/examples/credit-release.request.json)
+          echo "$OUT"; echo "$OUT" | grep -q '"outcome":"allow"'; echo "$OUT" | grep -q '"would_be":"require_approval"'
+          kill $PF
+          OK=no
+          for p in 0 1; do
+            R=$(kubectl exec af-action-firewall-pdp-$p -- /usr/local/bin/pdp audit-report /var/lib/action-firewall/audit.jsonl)
+            echo "pdp-$p: $R"
+            echo "$R" | tr -d ' \n' | grep -q '"shadow":{"allow":0,"deny":0,"require_approval":1}' && OK=yes
+          done
+          test $OK = yes
+          # Open an approval, to trace a read of it below.
+          kubectl port-forward svc/af-action-firewall-approvals 8282 >/dev/null 2>&1 & PF2=$!; sleep 3
+          OPENED=$(curl -sf -m 10 localhost:8282/v0/approvals -H 'content-type: application/json' -d "{\"request\": $(cat spec/examples/credit-release.request.json), \"decision\": {\"request_id\": \"req-0001\", \"outcome\": \"require_approval\", \"policy_version\": \"ci\", \"approval\": {\"approver_group\": \"credit-management\", \"fingerprint\": \"$(printf ci-migration | sha256sum | cut -c1-64)\"}}}")
+          echo "$OPENED"; APR=$(echo "$OPENED" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          kill $PF2
+          # OpenTelemetry: a real collector receives the decision span (in the caller's trace) and metrics.
+          kubectl apply -f deploy/ci/otel-collector.yaml
+          kubectl wait --for=condition=Ready pod/otelcol --timeout=3m
+          helm upgrade af deploy/helm/action-firewall --reuse-values --wait --timeout 5m \
+            --set otel.endpoint=http://otelcol:4318 --set otel.metricIntervalMs=2000
+          kubectl rollout status statefulset/af-action-firewall-pdp --timeout=3m
+          kubectl port-forward svc/af-action-firewall-pdp 8181 >/dev/null 2>&1 & PF=$!; sleep 3
+          curl -sf -m 10 localhost:8181/v0/decide -H 'content-type: application/json' \
+            -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' -d @spec/examples/credit-release.request.json
+          kill $PF
+          kubectl port-forward svc/af-action-firewall-approvals 8282 >/dev/null 2>&1 & PF2=$!; sleep 3
+          curl -sf -m 10 localhost:8282/v0/approvals/$APR -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4737-00f067aa0ba902b7-01' > /dev/null
+          kill $PF2
+          OK=no
+          for i in $(seq 1 20); do
+            L=$(kubectl logs otelcol)
+            if echo "$L" | grep -q 'action_firewall.decide' && echo "$L" | grep -q '4bf92f3577b34da6a3ce929d0e0e4736' \
+               && echo "$L" | grep -q 'action_firewall.decisions' && echo "$L" | grep -q 'approvals.get' \
+               && echo "$L" | grep -q '4bf92f3577b34da6a3ce929d0e0e4737'; then OK=yes; break; fi
+            sleep 3
+          done
+          kubectl logs otelcol | grep -E 'Name +: (action_firewall|approvals)|Trace ID|-> outcome|-> enforced|service.name' | head -30
+          test $OK = yes
+      - name: Cluster diagnostics
+        if: failure()
+        run: |
+          kubectl get all,pvc -o wide
+          kubectl describe pods | tail -n 80
+          kubectl logs -l app.kubernetes.io/component=approvals --tail=50 || true
+          kubectl logs -l app.kubernetes.io/component=pdp --tail=50 || true
+          kubectl logs otelcol --tail=80 || true

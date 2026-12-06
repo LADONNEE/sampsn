@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["pdp"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Test binaries link the AWS SDK, Postgres and Cedar: with full debug info each one is ~450 MB
+# and CI runners ran out of disk while linking (ld bus error). Keep line numbers for our own
+# crate (backtraces), no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

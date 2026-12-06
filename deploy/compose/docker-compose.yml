@@ -1,0 +1,33 @@
+# Single-host install (also what the AMI runs). Fill in .env first: see .env.example.
+services:
+  pdp:
+    image: ${PDP_IMAGE:-ghcr.io/ladonnee/action-firewall-pdp:latest}
+    restart: unless-stopped
+    environment:
+      PDP_APPROVAL_PUBKEYS: ${APPROVAL_PUBLIC_KEY}
+      PDP_AUDIT_LOG: /var/lib/action-firewall/audit.jsonl
+      PDP_AUDIT_KEY: ${AUDIT_SEED}
+      PDP_LICENSE: ${LICENSE:-}
+      PDP_POLICY_DIR: /etc/action-firewall/policies/starter   # mount your own .cedar directory to replace it
+      RUST_LOG: info
+    volumes:
+      - audit:/var/lib/action-firewall
+    ports:
+      - "127.0.0.1:8181:8181"
+      - "127.0.0.1:9000:9000"
+  approvals:
+    image: ${APPROVALS_IMAGE:-ghcr.io/ladonnee/action-firewall-approvals:latest}
+    restart: unless-stopped
+    environment:
+      APPROVAL_SIGNING_SEED: ${APPROVAL_SEED}
+      APPROVERS: ${APPROVERS}
+      APPROVALS_STORE: /data/approvals.json
+      APPROVAL_WEBHOOK_URL: ${APPROVAL_WEBHOOK_URL:-}
+      APPROVALS_PUBLIC_URL: ${APPROVALS_PUBLIC_URL:-http://localhost:8282}
+    volumes:
+      - approvals:/data
+    ports:
+      - "127.0.0.1:8282:8282"
+volumes:
+  audit:
+  approvals:

@@ -1,0 +1,24 @@
+{
+  "system": "sap-s4-sandbox",
+  "agent_header": "x-agent-id",
+  "user_header": "x-on-behalf-of",
+  "roles_header": "x-user-roles",
+  "tools": {
+    "get_sales_order": {
+      "action": "sales_order.read",
+      "verb": "read",
+      "resource_type": "sales_order",
+      "resource_id": "/sales_order"
+    },
+    "release_credit_block": {
+      "action": "sales_order.release_credit_block",
+      "verb": "release",
+      "resource_type": "sales_order",
+      "resource_id": "/sales_order",
+      "amount": "/amount",
+      "currency": "/currency",
+      "justification": "/reason",
+      "attributes": { "company_code": "/company_code" }
+    }
+  }
+}

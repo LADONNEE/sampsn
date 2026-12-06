@@ -1,0 +1,11 @@
+[
+  {"Id": "0068d00000Aq1XQ", "Name": "Nordwerk - press line retrofit", "AccountName": "Nordwerk Maschinenbau GmbH",
+   "Amount": 420000.00, "CurrencyIsoCode": "EUR", "StageName": "Negotiation/Review", "OwnerId": "u-2001",
+   "Discount__c": 0.0, "IsClosed": false},
+  {"Id": "0068d00000Aq1XR", "Name": "Atelier Lumiere - showroom lighting", "AccountName": "Atelier Lumiere SARL",
+   "Amount": 38500.00, "CurrencyIsoCode": "EUR", "StageName": "Proposal/Price Quote", "OwnerId": "u-2001",
+   "Discount__c": 5.0, "IsClosed": false},
+  {"Id": "0068d00000Aq1XS", "Name": "Fjord Logistics - fleet telematics", "AccountName": "Fjord Logistics AS",
+   "Amount": 96000.00, "CurrencyIsoCode": "EUR", "StageName": "Negotiation/Review", "OwnerId": "u-2002",
+   "Discount__c": 0.0, "IsClosed": false}
+]

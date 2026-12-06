@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "af.fullname" . }}-policies
+  labels: {{- include "af.labels" . | nindent 4 }}
+data:
+{{- if .Values.policies.files }}
+{{- range $name, $body := .Values.policies.files }}
+  {{ $name }}: |
+{{ $body | indent 4 }}
+{{- end }}
+{{- else }}
+{{ (.Files.Glob "files/policies/*.cedar").AsConfig | indent 2 }}
+{{- end }}
+{{- if and .Values.pdp.spiffe.enabled .Values.pdp.spiffe.hardenedPolicies }}
+{{ (.Files.Glob "files/policies-hardened/*.cedar").AsConfig | indent 2 }}
+{{- end }}
+{{- if .Values.pdp.mapping }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "af.fullname" . }}-mapping
+  labels: {{- include "af.labels" . | nindent 4 }}
+data:
+  mapping.json: {{ toJson .Values.pdp.mapping | quote }}
+{{- end }}
+{{- if .Values.pdp.spiffe.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "af.fullname" . }}-spiffe-helper
+  labels: {{- include "af.labels" . | nindent 4 }}
+data:
+  helper.conf: |
+    agent_address = "/spiffe-workload-api/{{ .Values.pdp.spiffe.workloadApi.socketName }}"
+    cert_dir = "/svid"
+    daemon_mode = true
+    svid_file_name = "svid.pem"
+    svid_key_file_name = "svid_key.pem"
+    svid_bundle_file_name = "bundle.pem"
+    cert_file_mode = 0644
+    key_file_mode = 0640
+{{- end }}

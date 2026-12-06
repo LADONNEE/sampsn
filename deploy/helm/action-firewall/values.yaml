@@ -1,0 +1,149 @@
+# Image references. Marketplace builds pin these to the listing's registry and digest.
+#
+# Editions: the defaults are the Community images (Apache 2.0). Settings marked [Enterprise] need
+# the Enterprise images (action-firewall-pdp-ee, action-firewall-approvals-ee, from LADONNEE's
+# private registry or a cloud marketplace); the Community images refuse to start with them.
+image:
+  pdp:
+    repository: ghcr.io/ladonnee/action-firewall-pdp
+    tag: ""            # defaults to the chart appVersion
+    digest: ""         # set to pin, e.g. sha256:...
+  approvals:
+    repository: ghcr.io/ladonnee/action-firewall-approvals
+    tag: ""
+    digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+pdp:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  logLevel: info
+  # Shadow mode (pilot): decisions are evaluated and audited but not enforced; every action goes
+  # through. `pdp audit-report` then shows what would have been blocked. docs/shadow-mode.md.
+  mode: enforce              # enforce | shadow
+  shadowSystems: []          # shadow only these systems (resource.system), e.g. [salesforce]
+  # Per-agent running totals for caps such as "EUR 500k of credit releases per agent per day".
+  # Each replica keeps its own totals: see docs/running-totals.md before relying on exact caps.
+  totals:
+    maxEntries: 200000       # writes held over 24 h; when full, writes are denied (fail closed)
+  # Each replica keeps its own hash-chained, signed audit file on its own volume.
+  audit:
+    enabled: true
+    size: 5Gi
+    storageClass: ""
+    # [Enterprise] Anchor the audit chain with a cloud key service (key never leaves the HSM).
+    # Every intervalSeconds the engine signs the chain head with an ECDSA P-256 key and appends a
+    # `checkpoint` record. Decisions never wait for it. See docs/enterprise.md.
+    checkpoint:
+      signer: ""             # aws-kms | azure-keyvault | gcp-kms (empty: off)
+      key: ""                # AWS key ARN/alias, Key Vault key URL with version, or GCP key version name
+      intervalSeconds: 10
+      env: {}                # extra env, e.g. { AWS_REGION: eu-central-1 }
+  # Cloud identity for the key service: IRSA / Pod Identity role, Azure or GKE Workload Identity.
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}          # e.g. eks.amazonaws.com/role-arn, azure.workload.identity/client-id,
+                             #      iam.gke.io/gcp-service-account
+  podLabels: {}              # e.g. azure.workload.identity/use: "true"
+  # Hardened option, step 2: agent identity with SPIFFE/SPIRE (docs/enterprise.md).
+  # Needs SPIRE and the SPIFFE CSI driver in the cluster. Both engine ports then require mutual
+  # TLS; probes move to a plain /healthz port (8182).
+  spiffe:                    # [Enterprise] agent identity with SPIFFE/SPIRE, mutual TLS
+    enabled: false
+    trustDomain: ""          # e.g. acme.com
+    agentPrefix: /agent/     # SPIFFE path prefix of agents; SPIRE's default template: /ns/<ns>/sa/
+    trustedCallers: []       # SPIFFE IDs of gateways/connectors allowed to forward an agent identity
+    requireAgent: false      # refuse trusted callers that forward no agent identity
+    hardenedPolicies: true   # also load policies/hardened (writes need a verified agent)
+    workloadApi:
+      csiDriver: csi.spiffe.io
+      socketName: spire-agent.sock
+    helper:
+      image: ghcr.io/spiffe/spiffe-helper
+      tag: "0.12.3"
+  # Optional MCP tool mapping for the ext_authz path (see examples/agentgateway/mapping.json).
+  mapping: {}
+  podDisruptionBudget:
+    minAvailable: 1
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+approvals:
+  enabled: true
+  # Without a database: one replica, records in a JSON file on a volume. With database.enabled:
+  # records in Postgres and any number of replicas.
+  replicas: 1
+  # Switching an existing install to Postgres: copy the JSON file store into the database with a
+  # Job after the upgrade (idempotent). The old volume is kept; delete it yourself when done.
+  migrateFromFile: false
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  publicUrl: ""        # link used in notifications, e.g. https://approvals.example.com
+  webhookUrl: ""       # Slack / Teams incoming webhook
+  tokenTtlHours: 24
+  # With pdp.spiffe.enabled: connectors open approvals over mutual TLS on port 8283; port 8282 then
+  # serves only people (inbox, approve, reject) and never shows approval tokens.
+  spiffeCallers: []    # SPIFFE IDs of connectors allowed to open approvals
+  # Each approval works once: the engine redeems it when it allows the action (always on).
+  # [Enterprise] Company sign-in for approvers (OpenID Connect). docs/approvals.md has Entra ID, Okta, Google.
+  oidc:
+    enabled: false
+    issuer: ""         # e.g. https://login.microsoftonline.com/<tenant id>/v2.0
+    clientId: ""
+    userClaim: email   # approver id; must match the on_behalf_of ids connectors send
+    groupsClaim: groups
+    groupMap: {}       # IdP group value -> approver group, e.g. {"<entra group id>": credit-management}
+    approvers: {}      # user id -> approver groups, for IdPs without a groups claim (Google)
+    allowBearerTokens: false  # keep accepting secrets.approvers tokens (automation) alongside sign-in
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# Cedar policies. Default: the starter packs shipped in files/policies.
+# To use your own, set policies.files: { "my-rules.cedar": "<contents>" } (replaces the starter packs).
+policies:
+  files: {}
+
+# Keys, approvers and licence. Either let the chart create the Secret from these values,
+# or point existingSecret at a Secret with the same keys (recommended for production).
+secrets:
+  existingSecret: ""
+  approvalSigningSeed: ""   # `pdp keygen` pair 1, seed
+  approvalPublicKey: ""     # pair 1, public key
+  auditSigningSeed: ""      # `pdp keygen` pair 2, seed (optional when pdp.audit.checkpoint.signer is set)
+  approvers: "{}"           # {"<token>": {"id": "u-3001", "groups": ["credit-management"]}}
+  license: ""               # [Enterprise] LADONNEE licence token; evaluation mode without it
+  approvalsRedeemToken: ""  # engine -> approvals shared secret (single-use approvals); generated if empty
+  approvalsSessionSecret: "" # signs approver sign-in cookies; generated if empty
+  oidcClientSecret: ""      # client secret of the approvals app at your identity provider
+  # With existingSecret, add keys approvals-redeem-token, approvals-session-secret and (for sign-in)
+  # oidc-client-secret.
+
+# OpenTelemetry export from the engine and the approvals service (docs/observability.md): spans
+# joined to the caller's trace via `traceparent`, decision and approval metrics. OTLP over HTTP
+# (collector port 4318).
+otel:
+  endpoint: ""               # e.g. http://otel-collector.observability:4318 (empty: off)
+  serviceName: action-firewall-pdp   # the engine's service.name; approvals use action-firewall-approvals
+  resourceAttributes: ""     # e.g. deployment.environment=prod,k8s.cluster.name=eu1
+  metricIntervalMs: 60000
+  env: {}                    # more OTEL_* variables, e.g. { OTEL_EXPORTER_OTLP_HEADERS: "x-tenant=acme" }
+
+# [Enterprise] Postgres for high availability (docs/enterprise.md): approval records, so the approvals service can
+# run several replicas, and running totals, so every engine replica enforces the same caps.
+# Any Postgres 13+: RDS / Aurora, Azure Database for PostgreSQL, Cloud SQL, or your own.
+database:
+  enabled: false
+  url: ""                    # postgres://user:password@host:5432/db?sslmode=require (kept in the chart Secret)
+  ca: ""                     # PEM of the server's CA, when it is not a public web CA (RDS, Azure, Cloud SQL)
+  caInExistingSecret: false  # with secrets.existingSecret: true if it holds key database-ca
+  # With secrets.existingSecret, put the URL under key database-url.
+
+service:
+  type: ClusterIP
