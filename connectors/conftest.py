@@ -66,7 +66,8 @@ def stack(tmp_path_factory):
     a_port = _free_port()
     approvers = {"tok-credit": {"id": "u-3001", "groups": ["credit-management"]},
                  "tok-self": {"id": "u-1007", "groups": ["credit-management"]},
-                 "tok-sales-mgr": {"id": "u-4001", "groups": ["sales-management"]}}
+                 "tok-sales-mgr": {"id": "u-4001", "groups": ["sales-management"]},
+                 "tok-domain-owner": {"id": "u-5001", "groups": ["domain-owner", "site-owner"]}}
     a_env = {**os.environ, "APPROVALS_PORT": str(a_port), "APPROVAL_SIGNING_SEED": approval_seed,
              "APPROVERS": json.dumps(approvers), "APPROVALS_REDEEM_TOKEN": "test-redeem"}
     approvals = subprocess.Popen(["node", str(REPO / "approvals/src/main.ts")], env=a_env, stdout=subprocess.DEVNULL)

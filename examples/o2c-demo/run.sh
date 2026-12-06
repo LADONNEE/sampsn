@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-command demo: engine + approvals service + signed audit log, then the scripted SAP walkthrough,
-# the Salesforce walkthrough with --sales, both with --all, or the Claude agent with --agent. Needs cargo, python3 >= 3.11 and node >= 22.18.
+# the Salesforce walkthrough with --sales, a capture for the demo video with --capture DIR, both with --all, or the Claude agent with --agent. Needs cargo, python3 >= 3.11 and node >= 22.18.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -37,6 +37,10 @@ if [[ "${1:-}" == "--agent" ]]; then
   ${PYTHON:-python3} examples/o2c-demo/agent.py "$@"
 elif [[ "${1:-}" == "--sales" ]]; then
   ${PYTHON:-python3} examples/sales-demo/scenario.py
+elif [[ "${1:-}" == "--capture" ]]; then
+  # Real run saved as JSON + inbox screenshots for the demo video (docs/demo/README.md).
+  CAPTURE_PDP="$PDP" CAPTURE_AUDIT_LOG="$WORK/audit.jsonl" CAPTURE_AUDIT_PUB="$AUDIT_PUB" \
+    ${PYTHON:-python3} docs/demo/capture.py "${2:?usage: run.sh --capture OUT_DIR}"
 elif [[ "${1:-}" == "--all" ]]; then
   echo "=== SAP order-to-cash ==="; ${PYTHON:-python3} examples/o2c-demo/scenario.py
   echo; echo "=== Salesforce opportunities (same engine, approvals and audit log) ==="; ${PYTHON:-python3} examples/sales-demo/scenario.py

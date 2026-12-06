@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SAMPSN demo player</title>
+<!-- Replays a real capture (window.TRANSCRIPT, injected by record.cjs) as a 1280x720 captioned video.
+     Every value on screen comes from transcript.json; only the captions are written here. -->
+<style>
+:root{--bg:#ffffff;--ink:#10151f;--mute:#5b6472;--line:#e3e6eb;--pass:#00a05a;--hold:#e89a00;--block:#e6261f;--blue:#0a5cff}
+*{box-sizing:border-box;margin:0}
+html,body{width:1280px;height:720px;overflow:hidden;background:var(--bg);color:var(--ink);font:20px/1.4 Inter,system-ui,sans-serif}
+.mono{font-family:"DejaVu Sans Mono",ui-monospace,monospace}
+#bar{position:absolute;left:0;right:0;top:0;height:64px;display:flex;align-items:center;gap:18px;padding:0 48px;border-bottom:1px solid var(--line)}
+#bar b{font-size:24px;letter-spacing:-.01em}
+#bar .lights{display:flex;gap:6px}#bar .lights i{width:12px;height:12px;border-radius:50%}
+#bar span{color:var(--mute);font-size:17px}
+#bar .src{margin-left:auto;font-size:15px}
+.scene{position:absolute;left:48px;right:48px;top:96px;bottom:118px;opacity:0;transition:opacity .45s}
+.scene.on{opacity:1}
+#cap{position:absolute;left:48px;right:48px;bottom:30px;height:68px;display:flex;align-items:center;padding:0 22px;border-radius:10px;background:var(--ink);color:#fff;font-size:23px;font-weight:500;opacity:0;transition:opacity .3s}
+#cap.on{opacity:1}
+/* title */
+#t1{display:grid;align-content:center;gap:20px}
+#t1 h1{font-size:104px;line-height:1;letter-spacing:-.03em;font-weight:800}
+#t1 h2{font-size:40px;font-weight:500;letter-spacing:-.015em}
+#t1 p{font-size:24px;color:var(--mute);max-width:980px}
+.sig{display:flex;gap:10px;margin-top:6px}.sig i{width:22px;height:22px;border-radius:50%}
+/* board */
+.row{display:grid;grid-template-columns:230px minmax(0,1fr) 250px;gap:22px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s}
+.row.on{opacity:1;transform:none}
+.row .who{font-weight:600;font-size:19px}.row .who small{display:block;font-weight:400;color:var(--mute);font-size:15px}
+.row .what{font-size:19px}.row .what code{display:block;font-size:14px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.verdict{display:grid;gap:3px;justify-items:start;opacity:0;transition:opacity .25s}.row.v .verdict{opacity:1}
+.chip{font-weight:800;font-size:19px;color:#fff;padding:3px 12px;border-radius:6px;letter-spacing:.02em}
+.chip.allow{background:var(--pass)}.chip.require_approval{background:var(--hold)}.chip.deny{background:var(--block)}
+.verdict small{font-size:14px;color:var(--mute)}
+.head{display:grid;grid-template-columns:230px minmax(0,1fr) 250px;gap:22px;color:var(--mute);font-size:15px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
+/* approval */
+#t3{display:grid;grid-template-rows:auto auto;gap:20px}
+.shot{position:relative;width:1040px;justify-self:center;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 2px 0 var(--line)}
+.shot img{display:block;width:100%}
+.shot .after{position:absolute;inset:0;opacity:0;transition:opacity .3s}.shot.done .after{opacity:1}
+.shot .url{font-size:14px;color:var(--mute);padding:6px 12px;border-bottom:1px solid var(--line);background:#f6f7f9}
+.ring{position:absolute;margin:-9px 0 0 -9px;padding:6px;box-sizing:content-box;border:3px solid var(--blue);border-radius:10px;opacity:0;transition:opacity .2s}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.st{opacity:0;transition:opacity .35s;border-left:4px solid var(--line);padding:4px 0 4px 16px}.st.on{opacity:1}
+.st b{display:block;font-size:18px}.st span{font-size:16px;color:var(--mute)}
+.st.deny{border-color:var(--block)}.st.allow{border-color:var(--pass)}.st.hold{border-color:var(--hold)}
+/* audit */
+table{width:100%;border-collapse:collapse;font-size:17px}
+th{text-align:left;color:var(--mute);font-weight:500;font-size:15px;border-bottom:2px solid var(--ink);padding:6px 10px 6px 0}
+td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+tbody tr{opacity:0;transition:opacity .35s}tbody tr.on{opacity:1}
+.verify{margin-top:20px;display:flex;gap:16px;align-items:center;font-size:18px;opacity:0;transition:opacity .35s}.verify.on{opacity:1}
+.verify .ok{background:var(--pass);color:#fff;font-weight:700;padding:4px 12px;border-radius:6px}
+.chain{margin-top:14px;font-size:13px;color:var(--mute);opacity:0;transition:opacity .35s}.chain.on{opacity:1}
+/* end */
+#t5{display:grid;align-content:center;gap:22px}
+#t5 h2{font-size:52px;line-height:1.08;letter-spacing:-.02em;font-weight:800;max-width:1080px}
+#t5 p{font-size:24px;color:var(--mute);max-width:1000px}
+#t5 .foot{display:flex;gap:28px;font-size:22px;font-weight:600;margin-top:10px}
+</style></head><body>
+<div id="bar"><div class="lights"><i style="background:var(--pass)"></i><i style="background:var(--hold)"></i><i style="background:var(--block)"></i></div>
+<b>SAMPSN</b><span>Some agents may pass. Some not.</span><span class="src mono">real run · mock SAP S/4 sandbox</span></div>
+
+<section class="scene" id="t1">
+  <div class="sig"><i style="background:var(--pass)"></i><i style="background:var(--hold)"></i><i style="background:var(--block)"></i></div>
+  <h1>SAMPSN</h1>
+  <h2>Some agents may pass. Some not.</h2>
+  <p>An AI agent works the SAP blocked-order queue through the API. Before every write, it asks SAMPSN: pass, hold for a person, or block.</p>
+</section>
+
+<section class="scene" id="t2"><div class="head"><span>Agent acting for</span><span>Action in SAP</span><span>SAMPSN decision</span></div><div id="rows"></div></section>
+
+<section class="scene" id="t3">
+  <div class="shot" id="shot"><div class="url mono">approvals inbox · credit manager u-3001</div>
+    <div style="position:relative"><img id="before" alt=""><img id="after" class="after" alt=""><div class="ring" id="ring"></div></div></div>
+  <div class="steps" id="steps"></div>
+</section>
+
+<section class="scene" id="t4">
+  <table><thead><tr><th>SAP change</th><th>Order</th><th>Agent</th><th>On behalf of</th><th>Rule</th><th>Approved by</th></tr></thead><tbody id="audit"></tbody></table>
+  <div class="verify" id="verify"><span class="ok">VERIFIED</span><span class="mono" id="vtext"></span></div>
+  <div class="chain mono" id="chain"></div>
+  <p class="chain" id="also" style="font:18px/1.4 Inter,system-ui,sans-serif;color:var(--ink);margin-top:26px"></p>
+</section>
+
+<section class="scene" id="t5">
+  <h2>Works next to SAP Joule. Covers the other agents.</h2>
+  <p>Copilot, custom builds and Claude agents that call SAP through APIs under a technical user. Rules per action, four-eyes approvals, and a signed audit trail your auditors can check.</p>
+  <div class="foot"><span>sampsn.ladonnee.com</span><span style="color:var(--mute);font-weight:500">Community edition free under Apache 2.0 · LADONNEE Consulting</span></div>
+</section>
+
+<div id="cap"></div>
+<script>
+{
+const T = window.TRANSCRIPT;
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const eur = (v) => "EUR " + v.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+const LABEL = { allow: "PASS", require_approval: "HOLD", deny: "BLOCK" };
+const ROLE = { ar_clerk: "AR clerk", sales_rep: "Sales rep" };
+const ACT = { release_credit_block: "Release credit block", remove_delivery_block: "Remove delivery block" };
+const CAPS = [
+  "A routine credit release under EUR 50,000 passes. The change goes to SAP.",
+  "EUR 184,000 is held. The agent can't do it alone: a credit manager must approve.",
+  "A write with no reason is blocked. Every change in SAP needs a justification.",
+  "A sales rep asking for a credit release is blocked: sales can't release credit (segregation of duties).",
+  "Removing a delivery block once export papers arrived passes.",
+];
+async function caption(text, ms) { const c = $("cap"); c.textContent = text; c.classList.add("on"); await sleep(ms); }
+async function scene(id) { document.querySelectorAll(".scene").forEach((s) => s.classList.toggle("on", s.id === id)); await sleep(500); }
+
+async function run() {
+  await scene("t1"); await sleep(4200);
+
+  await scene("t2");
+  for (const [i, s] of T.steps.entries()) {
+    const r = el("div", "row");
+    const who = el("div", "who", ROLE[s.who.roles[0]] || s.who.roles[0]); who.append(el("small", null, s.who.user + " via " + s.who.agent));
+    const what = el("div", "what", ACT[s.tool] + " · order " + s.args.sales_order + " · " + eur(s.order.net_value));
+    what.append(el("code", "mono", s.tool + "(reason=" + JSON.stringify(s.args.reason) + ")"));
+    const v = el("div", "verdict"); v.append(el("span", "chip " + s.result.status, LABEL[s.result.status]));
+    const why = s.result.reasons.join(", ") + (s.result.change_id ? " → SAP " + s.result.change_id : s.result.approval_id ? " → " + s.result.approval_id : "");
+    v.append(el("small", "mono", why));
+    r.append(who, what, v); $("rows").append(r);
+    await sleep(60); r.classList.add("on"); await sleep(900); r.classList.add("v");
+    await caption(CAPS[i], 4300);
+  }
+
+  await scene("t3");
+  $("before").src = T.images.before; $("after").src = T.images.after;
+  const add = async (cls, b, s, ms) => { const d = el("div", "st " + cls); d.append(el("b", null, b), el("span", null, s)); $("steps").append(d); await sleep(40); d.classList.add("on"); await sleep(ms); };
+  await caption("The EUR 184,000 release waits in the approvals inbox.", 2200);
+  await add("deny", "AR clerk tries to self-approve", T.approval.self_attempt, 0);
+  await caption("Four-eyes rule: the requester can't approve their own request.", 3200);
+  const ring = $("ring"), bb = T.approval.approve_button;
+  Object.assign(ring.style, { left: bb.left * 100 + "%", top: bb.top * 100 + "%", width: bb.width * 100 + "%", height: bb.height * 100 + "%", opacity: 1 });
+  await caption("The credit manager approves. The approval is signed and bound to this exact action.", 1500);
+  $("shot").classList.add("done"); ring.style.opacity = 0;
+  await add("hold", "Credit manager u-3001 approves", T.approval.id + ": single-use, Ed25519-signed token bound to this action", 1800);
+  const rr = T.retry.result;
+  await add("allow", "Agent retries: " + LABEL[rr.status], rr.reasons.join(", ") + " → SAP " + rr.change_id + ", approved by " + rr.approved_by.approver, 0);
+  await caption("The agent retries the same action. Now it passes, and SAP records " + rr.change_id + ".", 3800);
+
+  await scene("t4");
+  const dec = T.audit.filter((a) => a.kind === "decision");
+  const outc = Object.fromEntries(T.audit.filter((a) => a.kind === "outcome").map((a) => [a.body.change_id, a.body.request_id]));
+  await caption("Only what passed reached SAP. Each change links agent, person, rule and approver.", 0);
+  for (const c of T.change_log) {
+    const d = dec.find((x) => x.body.request.request_id === outc[c.change_id]).body;
+    const tr = el("tr");
+    [c.change_id, c.sales_order, d.request.actor.agent.id, d.request.actor.on_behalf_of.id + " (" + (ROLE[d.request.actor.on_behalf_of.roles[0]] || "") + ")",
+     d.decision.reasons.join(", "), d.decision.approved_by ? d.decision.approved_by.approver + " (" + d.decision.approved_by.group + ")" : "not needed"]
+      .forEach((v, i) => tr.append(el("td", i === 0 || i === 4 ? "mono" : null, v)));
+    $("audit").append(tr); await sleep(40); tr.classList.add("on"); await sleep(1000);
+  }
+  $("vtext").textContent = "pdp audit-verify → " + T.verify;
+  const last = T.audit[T.audit.length - 1];
+  $("chain").textContent = "record " + last.seq + " · prev " + last.prev.slice(0, 16) + "… · hash " + last.hash.slice(0, 16) + "… · sig " + last.sig.slice(0, 22) + "…";
+  const n = (o) => dec.filter((x) => x.body.decision.outcome === o).length;
+  $("also").textContent = "Also in the log, with no SAP change: " + n("require_approval") + " hold and " + n("deny") + " blocks, each with agent, person, rule and policy version.";
+  $("verify").classList.add("on"); $("chain").classList.add("on"); $("also").classList.add("on");
+  await caption("Blocked and held attempts are logged too. The log is hash-chained and signed.", 4600);
+
+  $("cap").classList.remove("on");
+  await scene("t5"); await sleep(5200);
+  window.DONE = true;
+}
+window.PLAY = run;
+}
+</script></body></html>
