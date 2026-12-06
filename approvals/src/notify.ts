@@ -12,9 +12,9 @@ export function webhookNotifier(url: string | undefined, publicUrl: string): Not
     const amount = r.amount ? `${r.amount.currency} ${r.amount.value.toLocaleString("en-US")}` : "no amount";
     const text =
       event === "requested"
-        ? `Approval needed from ${r.group}: ${r.action} on ${r.resource} (${amount}) for ${r.requester ?? r.agent}. ` +
+        ? `SAMPSN: approval needed from ${r.group}: ${r.action} on ${r.resource} (${amount}) for ${r.requester ?? r.agent}. ` +
           `Reason: ${r.justification ?? "none"}. Review: ${publicUrl}/#${r.id}`
-        : `${r.action} on ${r.resource} was ${event} by ${r.decided_by}.`;
+        : `SAMPSN: ${r.action} on ${r.resource} was ${event} by ${r.decided_by}.`;
     try {
       const res = await fetch(url, {
         method: "POST",

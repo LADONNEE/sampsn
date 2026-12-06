@@ -2,7 +2,7 @@
 name = "action-firewall-sdk"
 version = "0.1.0"
 license = "Apache-2.0"
-description = "Connector SDK for action-firewall: build ActionRequests, ask the engine, handle approvals"
+description = "Connector SDK for SAMPSN: build ActionRequests, ask the engine, handle approvals"
 requires-python = ">=3.11"
 dependencies = []
 

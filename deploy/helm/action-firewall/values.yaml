@@ -109,6 +109,9 @@ approvals:
 # To use your own, set policies.files: { "my-rules.cedar": "<contents>" } (replaces the starter packs).
 policies:
   files: {}
+  # [Enterprise] Rule packs loaded next to the starter packs (ignored when files is set).
+  packs:
+    aerospace: false   # part release / EASA Form 1, engineering changes, export control
 
 # Keys, approvers and licence. Either let the chart create the Secret from these values,
 # or point existingSecret at a Secret with the same keys (recommended for production).

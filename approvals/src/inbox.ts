@@ -1,7 +1,7 @@
 // Minimal approval inbox. All values are inserted with textContent, never as HTML.
 export const INBOX_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Approvals</title>
+<title>SAMPSN approvals</title>
 <style>
  body{font:15px/1.45 system-ui,sans-serif;max-width:880px;margin:32px auto;padding:0 16px;color:#1d1d1f}
  h1{font-size:22px} .card{border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin:12px 0}
@@ -9,7 +9,7 @@ export const INBOX_HTML = `<!doctype html>
  button.ok{background:#0b6;border-color:#0b6;color:#fff} input{padding:6px;border:1px solid #bbb;border-radius:6px;width:260px}
  .err{color:#b00}
 </style></head><body>
-<h1>Pending approvals</h1>
+<h1>SAMPSN: pending approvals</h1>
 <p id="who" class="meta"></p>
 <p id="tokrow"><label>Your approver token <input id="tok" type="password" autocomplete="off"></label></p>
 <div id="list"></div><p class="err" id="err"></p>

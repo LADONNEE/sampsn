@@ -2,7 +2,7 @@
 name = "sf-connector"
 version = "0.1.0"
 license = "Apache-2.0"
-description = "Salesforce opportunity MCP server guarded by the action-firewall decision engine"
+description = "Salesforce opportunity MCP server guarded by the SAMPSN decision engine"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3,<3", "action-firewall-sdk"]
 

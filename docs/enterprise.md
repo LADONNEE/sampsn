@@ -1,4 +1,4 @@
-# Enterprise edition
+# SAMPSN Enterprise edition
 
 The Enterprise edition is built on this Community engine and sold by LADONNEE Consulting as a
 subscription, directly or through the AWS, Azure and Google Cloud marketplaces. It runs in your

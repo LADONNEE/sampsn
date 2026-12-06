@@ -1,6 +1,6 @@
 # SAP order-to-cash connector
 
-An MCP server with four O2C tools, guarded by the action-firewall decision engine.
+An MCP server with four O2C tools, guarded by the SAMPSN decision engine.
 
 | Tool | Checked by policy | What the connector adds before asking the engine |
 |---|---|---|

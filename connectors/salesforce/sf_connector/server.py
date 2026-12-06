@@ -1,4 +1,4 @@
-"""Salesforce opportunity MCP server, guarded by action-firewall.
+"""Salesforce opportunity MCP server, guarded by SAMPSN.
 
 Same engine, approvals service and audit trail as the SAP connector; only the mapping differs.
 The agent passes the opportunity id, the discount and a reason. Deal size, owner and current

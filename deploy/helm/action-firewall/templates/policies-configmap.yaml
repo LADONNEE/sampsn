@@ -11,6 +11,9 @@ data:
 {{- end }}
 {{- else }}
 {{ (.Files.Glob "files/policies/*.cedar").AsConfig | indent 2 }}
+{{- if .Values.policies.packs.aerospace }}
+{{ (.Files.Glob "files/packs/aerospace/*.cedar").AsConfig | indent 2 }}
+{{- end }}
 {{- end }}
 {{- if and .Values.pdp.spiffe.enabled .Values.pdp.spiffe.hardenedPolicies }}
 {{ (.Files.Glob "files/policies-hardened/*.cedar").AsConfig | indent 2 }}

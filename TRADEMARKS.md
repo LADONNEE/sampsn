@@ -1,8 +1,8 @@
 # Trademarks
 
-The code is licensed under Apache 2.0; the project's name and logo are not. Section 6 of the
-Apache License gives no right to use them. The final product name is still being chosen;
-once registered it belongs to LADONNEE Consulting.
+The code is licensed under Apache 2.0; the project's name, SAMPSN, and its logo are not. Section 6 of the
+Apache License gives no right to use them. SAMPSN is a trademark of
+LADONNEE Consulting.
 
 You may, without asking:
 

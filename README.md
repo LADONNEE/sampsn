@@ -1,13 +1,15 @@
-# action-firewall
+# SAMPSN
 
-A vendor-neutral policy, approval and audit engine for AI agent actions.
+*Some agents may pass. Some not.*
+
+SAMPSN (said like "Samson"; short for "Some Agents May Pass, Some Not") by LADONNEE is a vendor-neutral policy, approval and audit engine for AI agent actions.
 
 Agent gateways (agentgateway, Envoy, Kong) already handle authentication, routing and tool allow-lists.
 This project adds the missing business layer: rules on the **content** of a tool call
 (amount, customer, company code), segregation of duties, four-eyes approval and tamper-evident audit,
 for any system an agent can reach (SAP, Salesforce, Jira, ServiceNow, bank APIs).
 
-> Community edition, Apache 2.0. Working name; the product name is still open.
+> Community edition, Apache 2.0. The repository and technical identifiers keep the name `action-firewall`.
 > An Enterprise edition from LADONNEE Consulting adds hardened security, high availability and
 > ERP rule packs: see [docs/enterprise.md](docs/enterprise.md).
 
@@ -72,6 +74,6 @@ the protection it asks for. Details: [docs/enterprise.md](docs/enterprise.md).
 
 ## Contributing, security, licence
 
-Contributions are welcome under a CLA: see [CONTRIBUTING.md](CONTRIBUTING.md). Report
+Contributions are welcome with a DCO sign-off (`git commit -s`): see [CONTRIBUTING.md](CONTRIBUTING.md). Report
 vulnerabilities privately: [SECURITY.md](SECURITY.md). Licensed under the
 [Apache License 2.0](LICENSE); the product name is covered by [TRADEMARKS.md](TRADEMARKS.md).

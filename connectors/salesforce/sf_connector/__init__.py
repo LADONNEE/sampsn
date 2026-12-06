@@ -1,1 +1,1 @@
-"""Salesforce connector for action-firewall."""
+"""Salesforce connector for SAMPSN."""

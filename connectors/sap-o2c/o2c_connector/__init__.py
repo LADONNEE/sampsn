@@ -1,1 +1,1 @@
-"""SAP order-to-cash connector for action-firewall."""
+"""SAP order-to-cash connector for SAMPSN."""

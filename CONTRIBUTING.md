@@ -10,15 +10,18 @@ Thanks for helping. Bug reports, fixes, connectors, rule examples and docs are a
 - **Larger changes** (new endpoints, changes to the action format in `spec/`): open an issue
   first so we can agree on the design.
 
-## Contributor Licence Agreement
+## Sign-off (Developer Certificate of Origin)
 
-Every contributor signs the [CLA](CLA.md) once; a bot asks on your first pull request and you
-sign by replying with a comment. Companies can sign a corporate CLA for their employees.
+Every commit needs a sign-off line, which you add with `git commit -s`:
 
-Why a CLA and not only a sign-off: this project is maintained by LADONNEE Consulting, which also
-sells an Enterprise edition built on it. The CLA lets us ship your contribution in both editions
-and keep the licence of future versions flexible. In return we promise that **every
-contribution will always stay available under an OSI-approved open source licence**.
+```
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+By signing off you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/):
+you wrote the change, or have the right to submit it under the project's open source licence.
+A check on every pull request looks for the line. Forgot it? `git rebase --signoff main` and
+push again.
 
 ## Making a change
 
@@ -33,8 +36,9 @@ contribution will always stay available under an OSI-approved open source licenc
 
 ## Licence
 
-By contributing you agree that your contribution is licensed under the Apache License 2.0 and
-under the terms of the CLA.
+Contributions are accepted under the Apache License 2.0 ("inbound = outbound", section 5 of the
+licence). LADONNEE Consulting, which maintains this project, also sells an Enterprise edition
+built on it; the Apache licence allows that for everyone, including us.
 
 ## Governance
 

@@ -1,4 +1,4 @@
-"""SAP order-to-cash MCP server, guarded by action-firewall.
+"""SAP order-to-cash MCP server, guarded by SAMPSN.
 
 The agent only names the order and gives a reason. The connector looks up the facts a policy
 needs (amount, currency, company code, customer risk class) from the system itself, so the

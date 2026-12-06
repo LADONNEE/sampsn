@@ -1,4 +1,4 @@
-action-firewall
+SAMPSN (repository: action-firewall)
 Copyright 2026 LADONNEE Consulting
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE), except where a
@@ -8,5 +8,4 @@ It depends on third-party open source software, including Cedar (Apache-2.0), en
 (Apache-2.0), tonic and axum (MIT), tokio (MIT) and OpenTelemetry (Apache-2.0). Their licences
 are listed in the dependency manifests (Cargo.lock, package-lock.json, pyproject.toml).
 
-"action-firewall" is a working name. The product name and logo, once chosen, are trademarks of
-LADONNEE Consulting and are not licensed under Apache 2.0 (see TRADEMARKS.md).
+"SAMPSN" and its logo are trademarks of LADONNEE Consulting and are not licensed under Apache 2.0 (see TRADEMARKS.md).
