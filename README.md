@@ -76,6 +76,11 @@ Full design: [docs/architecture.md](docs/architecture.md).
 The Community binaries refuse to start with an Enterprise-only setting rather than run without
 the protection it asks for. Details: [docs/enterprise.md](docs/enterprise.md).
 
+**Need support, a pilot or the Enterprise edition?** Write to LADONNEE Consulting at
+[support@ladonnee.com](mailto:support@ladonnee.com?subject=SAMPSN) or see
+[sampsn.ladonnee.com](https://sampsn.ladonnee.com). Questions about the Community edition are welcome in
+[GitHub Discussions](https://github.com/LADONNEE/sampsn/discussions).
+
 ## Contributing, security, licence
 
 Contributions are welcome with a DCO sign-off (`git commit -s`): see [CONTRIBUTING.md](CONTRIBUTING.md). Report
