@@ -112,12 +112,14 @@ pub fn edition_label() -> &'static str {
 const USAGE: &str = "usage:
   pdp                                  run the decision service (configured by PDP_* env vars)
   pdp keygen                           print a new Ed25519 key pair (seed + public key, base64url)
-  pdp audit-verify <log> [pubkey] [--checkpoint-key <pem file or PEM>]
+  pdp audit-verify <log>... [pubkey] [--checkpoint-key <pem file or PEM>]
                                        check the hash chain, with a key every record signature,
                                        with --checkpoint-key every KMS checkpoint signature
-  pdp audit-report <log> [--since <RFC 3339 or epoch ms>] [--examples N]
+  pdp audit-report <log>... [--since <RFC 3339 or epoch ms>] [--examples N]
                                        summarise decisions; in shadow mode, what would have
-                                       been blocked or sent for approval, by policy/agent/system";
+                                       been blocked or sent for approval, by policy/agent/system
+  pdp audit-cat <log>                  print a log as is (to copy it out of the container)
+  <log>... is one or more files, or folders of *.jsonl files: one per engine replica";
 
 fn env(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_owned())
@@ -143,10 +145,9 @@ pub fn main(edition: impl Edition) -> anyhow::Result<()> {
             Ok(())
         }
         Some("audit-verify") => {
-            let path = args.get(1).ok_or_else(|| anyhow::anyhow!("{}", usage()))?;
-            let mut pubkey = None;
+            let mut positional = Vec::new();
             let mut cp_pem = None;
-            let mut rest = args[2..].iter();
+            let mut rest = args[1..].iter();
             while let Some(a) = rest.next() {
                 if a == "--checkpoint-key" {
                     let file = rest.next().ok_or_else(|| anyhow::anyhow!("{}", usage()))?;
@@ -157,46 +158,87 @@ pub fn main(edition: impl Edition) -> anyhow::Result<()> {
                         std::fs::read_to_string(file)?
                     });
                 } else {
-                    pubkey = Some(a.as_str());
+                    positional.push(a.clone());
                 }
             }
-            match audit::verify_file_with(path, pubkey, cp_pem.as_deref()) {
-                Ok(r) => {
-                    let sigs = if pubkey.is_some() {
-                        "chain and signatures"
-                    } else {
-                        "chain"
-                    };
-                    println!("OK: {} records, {sigs} intact", r.records);
-                    if cp_pem.is_some() {
-                        let tail = r.unanchored;
-                        println!(
-                            "KMS checkpoints: {} verified, records 1..{} anchored, {tail} newer records not yet anchored",
-                            r.checkpoints, r.anchored_upto
-                        );
+            let (logs, other) = crate::report::log_paths(&positional)?;
+            if logs.is_empty() || other.len() > 1 {
+                anyhow::bail!("{}", usage());
+            }
+            let pubkey = other.first().map(String::as_str);
+            let sigs = if pubkey.is_some() {
+                "chain and signatures"
+            } else {
+                "chain"
+            };
+            // Check every file, even after a failure, so the output names each broken one.
+            let (mut records, mut broken) = (0u64, 0usize);
+            for path in &logs {
+                let name = path.display();
+                match audit::verify_file_with(path, pubkey, cp_pem.as_deref()) {
+                    Ok(r) => {
+                        records += r.records;
+                        if logs.len() > 1 {
+                            println!("ok {name}: {} records", r.records);
+                        }
+                        if cp_pem.is_some() {
+                            let tail = r.unanchored;
+                            let prefix = if logs.len() > 1 {
+                                format!("   {name}: ")
+                            } else {
+                                String::new()
+                            };
+                            println!(
+                                "{prefix}KMS checkpoints: {} verified, records 1..{} anchored, {tail} newer records not yet anchored",
+                                r.checkpoints, r.anchored_upto
+                            );
+                        }
                     }
-                    Ok(())
-                }
-                Err(e) => {
-                    eprintln!("TAMPERED: {e}");
-                    std::process::exit(2)
+                    Err(e) => {
+                        broken += 1;
+                        eprintln!("TAMPERED: {name}: {e}");
+                    }
                 }
             }
+            if broken > 0 {
+                eprintln!("{broken} of {} logs failed verification", logs.len());
+                std::process::exit(2)
+            }
+            if logs.len() > 1 {
+                println!("OK: {} logs, {records} records, {sigs} intact", logs.len());
+            } else {
+                println!("OK: {records} records, {sigs} intact");
+            }
+            Ok(())
         }
         Some("audit-report") => {
-            let path = args.get(1).ok_or_else(|| anyhow::anyhow!("{}", usage()))?;
-            let (mut since, mut examples) = (None, 20usize);
-            let mut rest = args[2..].iter();
+            let (mut positional, mut since, mut examples) = (Vec::new(), None, 20usize);
+            let mut rest = args[1..].iter();
             while let Some(a) = rest.next() {
-                let v = rest.next().ok_or_else(|| anyhow::anyhow!("{}", usage()))?;
                 match a.as_str() {
-                    "--since" => since = Some(parse_since(v)?),
-                    "--examples" => examples = v.parse()?,
-                    _ => anyhow::bail!("{}", usage()),
+                    "--since" | "--examples" => {
+                        let v = rest.next().ok_or_else(|| anyhow::anyhow!("{}", usage()))?;
+                        if a == "--since" {
+                            since = Some(parse_since(v)?);
+                        } else {
+                            examples = v.parse()?;
+                        }
+                    }
+                    s if s.starts_with("--") => anyhow::bail!("{}", usage()),
+                    _ => positional.push(a.clone()),
                 }
             }
-            let r = crate::report::report_file(path, since, examples)?;
+            let (logs, other) = crate::report::log_paths(&positional)?;
+            if logs.is_empty() || !other.is_empty() {
+                anyhow::bail!("{}", usage());
+            }
+            let r = crate::report::report_files(&logs, since, examples)?;
             println!("{}", serde_json::to_string_pretty(&r)?);
+            Ok(())
+        }
+        Some("audit-cat") => {
+            let path = args.get(1).ok_or_else(|| anyhow::anyhow!("{}", usage()))?;
+            std::io::copy(&mut std::fs::File::open(path)?, &mut std::io::stdout().lock())?;
             Ok(())
         }
         Some(_) => {
