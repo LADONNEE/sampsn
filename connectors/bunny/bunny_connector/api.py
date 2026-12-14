@@ -86,6 +86,19 @@ class BunnyApi(Protocol):
     def delete_dns_record(self, zone_id: int, record_id: int) -> None: ...
 
 
+def parse_pull_zones(value: str) -> dict[int, str]:
+    """BUNNY_PULL_ZONES: "id=name,...". Refuses anything else, so a typo fails at startup instead of
+    a purge later being checked against a blank name (and refused) or going to the wrong zone."""
+    names: dict[int, str] = {}
+    for pair in filter(None, (p.strip() for p in value.split(","))):
+        pid, _, name = (s.strip() for s in pair.partition("="))
+        if not pid.isdigit() or not name:
+            raise ValueError(f"BUNNY_PULL_ZONES: {pair!r} is not <pull zone id>=<pull zone name>, "
+                             "e.g. 7196594=sampsn (the id is a number from the bunny.net dashboard)")
+        names[int(pid)] = name
+    return names
+
+
 @dataclass
 class HttpBunny:
     """The real API. Holds the credentials so the agent never does."""
@@ -103,10 +116,7 @@ class HttpBunny:
     @classmethod
     def from_env(cls) -> "HttpBunny":
         host = os.environ.get("BUNNY_STORAGE_HOST", "storage.bunnycdn.com")
-        names = {}
-        for pair in filter(None, (p.strip() for p in os.environ.get("BUNNY_PULL_ZONES", "").split(","))):
-            pid, _, name = pair.partition("=")
-            names[int(pid)] = name
+        names = parse_pull_zones(os.environ.get("BUNNY_PULL_ZONES", ""))
         return cls(
             storage_zone=os.environ.get("BUNNY_STORAGE_ZONE") or None,
             storage_key=os.environ.get("BUNNY_STORAGE_KEY") or None,
