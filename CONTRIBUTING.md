@@ -20,7 +20,7 @@ Signed-off-by: Jane Doe <jane@example.com>
 
 By signing off you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/):
 you wrote the change, or have the right to submit it under the project's open source licence.
-The maintainers check for the line before merging. Forgot it? `git rebase --signoff main` and
+A check on every pull request looks for the line. Forgot it? `git rebase --signoff main` and
 push again.
 
 ## Making a change
