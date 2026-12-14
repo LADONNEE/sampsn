@@ -18,7 +18,7 @@ connectors (`sdk/`, `connectors/`), signed hash-chained audit log, Helm and Comp
 
 ## Contributing
 
-- Every commit needs a DCO sign-off (`git commit -s`); the `dco` workflow checks it.
+- Every commit needs a DCO sign-off (`git commit -s`); the maintainers check it before merging.
 - Checks before a pull request (see CONTRIBUTING.md):
   - Rust: `cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test --all`
   - Approvals: `cd approvals && npm ci && npm run typecheck && npm test`

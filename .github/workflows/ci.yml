@@ -1,7 +1,8 @@
+# Runs only by hand (Actions tab > ci > Run workflow): the maintainers run the same checks
+# locally before every push, so this repository uses no GitHub Actions minutes.
 name: ci
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 jobs:
   spec:
     runs-on: ubuntu-latest

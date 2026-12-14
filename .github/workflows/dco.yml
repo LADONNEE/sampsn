@@ -1,8 +1,14 @@
 # Developer Certificate of Origin: every commit in a pull request needs a
 # "Signed-off-by: Name <email>" line (git commit -s). See CONTRIBUTING.md.
+# Runs only by hand, on the branch to check (no GitHub Actions minutes otherwise):
+# Actions tab > dco > Run workflow. Locally: git log --format='%h %ae %(trailers:key=Signed-off-by)' main..
 name: dco
 on:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch or commit the pull request goes into
+        default: main
 permissions:
   contents: read
 jobs:
@@ -14,8 +20,8 @@ jobs:
           fetch-depth: 0
       - name: Every commit is signed off
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: origin/${{ inputs.base }}
+          HEAD: ${{ github.sha }}
         run: |
           missing=0
           for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
