@@ -9,7 +9,7 @@ This project adds the missing business layer: rules on the **content** of a tool
 (amount, customer, company code), segregation of duties, four-eyes approval and tamper-evident audit,
 for any system an agent can reach (SAP, Salesforce, Jira, ServiceNow, bank APIs).
 
-> Community edition, Apache 2.0. Technical identifiers (crates, images, Helm chart, env vars) keep the name `action-firewall`.
+> Community edition, Apache 2.0. Images (`ghcr.io/ladonnee/sampsn-pdp`, `sampsn-approvals`) and the Helm chart (`oci://ghcr.io/ladonnee/charts/sampsn`) are named `sampsn`; other technical identifiers (crates, env vars, paths) keep the name `action-firewall`.
 > An Enterprise edition from LADONNEE Consulting adds hardened security, high availability and
 > ERP rule packs: see [docs/enterprise.md](docs/enterprise.md).
 

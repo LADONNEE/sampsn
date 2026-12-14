@@ -1,7 +1,9 @@
 # Community release: build multi-arch images, push to GHCR, sign them (keyless cosign), attach
 # SBOMs, and push the Helm chart as an OCI artifact. Runs only by hand, from a tag like v0.1.0
 # (Actions tab > release > Run workflow, "Use workflow from" the tag); it refuses to run from a branch.
-# Make the GHCR packages public once, in the package settings, after the first release.
+# Each platform builds natively on its own runner (amd64 on ubuntu-24.04, arm64 on
+# ubuntu-24.04-arm), pushed by digest; the merge job joins them under one tag and signs that.
+# No QEMU: an emulated arm64 Rust build took over an hour.
 name: release
 on:
   workflow_dispatch:
@@ -10,43 +12,69 @@ permissions:
   packages: write
   id-token: write   # keyless signing
 jobs:
-  images:
+  build:
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        include:
-          - { name: action-firewall-pdp, context: ".", file: pdp/Dockerfile }
-          - { name: action-firewall-approvals, context: approvals, file: approvals/Dockerfile }
+        image:
+          - { name: sampsn-pdp, context: ".", file: pdp/Dockerfile }
+          - { name: sampsn-approvals, context: approvals, file: approvals/Dockerfile }
+        platform:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.platform.runner }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
       - id: build
         uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.file }}
-          platforms: linux/amd64,linux/arm64
-          push: true
+          context: ${{ matrix.image.context }}
+          file: ${{ matrix.image.file }}
+          platforms: linux/${{ matrix.platform.arch }}
           sbom: true
           provenance: mode=max
-          tags: |
-            ghcr.io/ladonnee/${{ matrix.name }}:${{ github.ref_name }}
-            ghcr.io/ladonnee/${{ matrix.name }}:latest
+          outputs: type=image,name=ghcr.io/ladonnee/${{ matrix.image.name }},push-by-digest=true,name-canonical=true,push=true
+      - run: |
+          mkdir -p digests
+          echo "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.platform.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.image.name }}-${{ matrix.platform.arch }}
+          path: digests/
+          retention-days: 1
+  merge:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        name: [sampsn-pdp, sampsn-approvals]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "digest-${{ matrix.name }}-*", path: digests, merge-multiple: true }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: index
+        run: |
+          IMG=ghcr.io/ladonnee/${{ matrix.name }}
+          docker buildx imagetools create -t "$IMG:${{ github.ref_name }}" -t "$IMG:latest" \
+            "$IMG@$(cat digests/amd64)" "$IMG@$(cat digests/arm64)"
+          echo "digest=$(docker buildx imagetools inspect "$IMG:${{ github.ref_name }}" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@v3
-      - run: cosign sign --yes ghcr.io/ladonnee/${{ matrix.name }}@${{ steps.build.outputs.digest }}
+      # Sign the index digest, never a tag.
+      - run: cosign sign --yes ghcr.io/ladonnee/${{ matrix.name }}@${{ steps.index.outputs.digest }}
   chart:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: images
+    needs: merge
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
       - run: |
           V="${GITHUB_REF_NAME#v}"
-          helm package deploy/helm/action-firewall --version "$V" --app-version "$V"
+          helm package deploy/helm/sampsn --version "$V" --app-version "$V"
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm push "action-firewall-$V.tgz" oci://ghcr.io/ladonnee/charts
+          helm push "sampsn-$V.tgz" oci://ghcr.io/ladonnee/charts

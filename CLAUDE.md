@@ -14,7 +14,7 @@ connectors (`sdk/`, `connectors/`), signed hash-chained audit log, Helm and Comp
   repository so the next sync keeps them.
 - Only Community (Apache 2.0) code belongs here. Never add code or docs from the Enterprise
   edition; `docs/enterprise.md` describes what it adds.
-- Crates, images, the Helm chart and env vars keep the technical name `action-firewall`.
+- Images and the Helm chart are named `sampsn`; crates, env vars and paths keep the technical name `action-firewall`.
 
 ## Contributing
 

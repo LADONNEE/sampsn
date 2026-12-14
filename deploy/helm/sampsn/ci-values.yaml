@@ -1,5 +1,5 @@
 # Used by CI to install the chart on a throwaway kind cluster with locally built images.
 image:
-  pdp: { repository: action-firewall-pdp, tag: ci }
-  approvals: { repository: action-firewall-approvals, tag: ci }
+  pdp: { repository: sampsn-pdp, tag: ci }
+  approvals: { repository: sampsn-approvals, tag: ci }
   pullPolicy: Never

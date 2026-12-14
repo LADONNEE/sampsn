@@ -1,15 +1,15 @@
 # Image references. Marketplace builds pin these to the listing's registry and digest.
 #
 # Editions: the defaults are the Community images (Apache 2.0). Settings marked [Enterprise] need
-# the Enterprise images (action-firewall-pdp-ee, action-firewall-approvals-ee, from LADONNEE's
+# the Enterprise images (sampsn-pdp-ee, sampsn-approvals-ee, from LADONNEE's
 # private registry or a cloud marketplace); the Community images refuse to start with them.
 image:
   pdp:
-    repository: ghcr.io/ladonnee/action-firewall-pdp
+    repository: ghcr.io/ladonnee/sampsn-pdp
     tag: ""            # defaults to the chart appVersion
     digest: ""         # set to pin, e.g. sha256:...
   approvals:
-    repository: ghcr.io/ladonnee/action-firewall-approvals
+    repository: ghcr.io/ladonnee/sampsn-approvals
     tag: ""
     digest: ""
   pullPolicy: IfNotPresent

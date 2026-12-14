@@ -49,7 +49,7 @@ shadowed like any policy result, so a pilot also shows identity set-up problems 
 The audit log records the real decision with `"mode": "shadow"`:
 
 ```sh
-kubectl exec af-action-firewall-pdp-0 -- /usr/local/bin/pdp audit-report \
+kubectl exec af-sampsn-pdp-0 -- /usr/local/bin/pdp audit-report \
   /var/lib/action-firewall/audit.jsonl --since 2026-12-01 --examples 20
 ```
 

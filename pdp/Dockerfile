@@ -1,4 +1,4 @@
-# Community edition. Build from the repo root: docker build -f pdp/Dockerfile -t action-firewall-pdp .
+# Community edition. Build from the repo root: docker build -f pdp/Dockerfile -t sampsn-pdp .
 # (Enterprise: enterprise/pdp-ee/Dockerfile.)
 FROM rust:1-bookworm AS build
 WORKDIR /src
@@ -8,7 +8,7 @@ COPY pdp pdp
 RUN sed -i 's#, "enterprise/pdp-ee"##' Cargo.toml && cargo build --release -p action-firewall-pdp --bin pdp
 
 FROM gcr.io/distroless/cc-debian12:nonroot
-LABEL org.opencontainers.image.title="action-firewall-pdp" \
+LABEL org.opencontainers.image.title="sampsn-pdp" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.description="SAMPSN decision engine for AI agent actions (Cedar, ext_authz, approvals, signed audit)" \
       org.opencontainers.image.vendor="LADONNEE Consulting" \
