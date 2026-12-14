@@ -49,7 +49,7 @@ Images are signed with Sigstore cosign (keyless, GitHub OIDC); verify with
 
 ```
 cd deploy/compose
-cp .env.example .env    # fill in the keys
+cp .env.example .env    # fill in the keys; PDP_MODE=shadow to start without blocking
 docker compose up -d
 ```
 

@@ -8,6 +8,7 @@ services:
       PDP_AUDIT_LOG: /var/lib/action-firewall/audit.jsonl
       PDP_AUDIT_KEY: ${AUDIT_SEED}
       PDP_LICENSE: ${LICENSE:-}
+      PDP_MODE: ${PDP_MODE:-enforce}   # shadow: decide and log, block nothing (docs/shadow-mode.md)
       PDP_POLICY_DIR: /etc/action-firewall/policies/starter   # mount your own .cedar directory to replace it
       RUST_LOG: info
     volumes:
