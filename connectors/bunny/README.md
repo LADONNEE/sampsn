@@ -65,7 +65,7 @@ template), and this connector registered as an MCP server in your agent.
         "PDP_URL": "http://127.0.0.1:8181",
         "APPROVALS_URL": "http://127.0.0.1:8282",
         "BUNNY_AGENT_ID": "site-deployer",
-        "BUNNY_DEPLOY_ROOT": "/path/to/action-firewall",
+        "BUNNY_DEPLOY_ROOT": "/path/to/your/checkout",
         "BUNNY_STORAGE_ZONE": "sampsn",
         "BUNNY_STORAGE_HOST": "storage.bunnycdn.com",
         "BUNNY_STORAGE_KEY": "${BUNNY_STORAGE_KEY}",
@@ -89,6 +89,7 @@ another user account, a container, or a small VM next to the engine; or don't gi
 |---|---|
 | `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_KEY` | the one storage zone this connector can write, and its password |
 | `BUNNY_STORAGE_HOST` | the zone's region host, default `storage.bunnycdn.com` |
+| `BUNNY_S3_ENDPOINT`, `BUNNY_S3_REGION` | for a zone created with S3 compatibility: use its S3 API instead, e.g. `https://de-s3.storage.bunnycdn.com` (access key id = zone name, secret = `BUNNY_STORAGE_KEY`; region from the host unless set) |
 | `BUNNY_API_KEY` | scoped API key for purge and DNS (optional) |
 | `BUNNY_API_BASE` | default `https://api.bunny.net` |
 | `BUNNY_PULL_ZONES` | `id=name,...`, so a purge-only key need not read pull zones |
@@ -98,4 +99,4 @@ another user account, a container, or a small VM next to the engine; or don't gi
 
 Change the allow-lists (`["sampsn"]`) in `bunny.cedar` for your own zones. API shapes follow bunny.net's
 public API reference as of 2026-12; this connector has been tested against the local stand-in
-(`bunny_connector/fake_api.py`), not yet against a live account.
+(`bunny_connector/fake_api.py`) and, for S3 storage, against MinIO; not yet against a live account.

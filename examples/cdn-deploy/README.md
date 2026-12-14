@@ -13,3 +13,13 @@ no LLM) works through a website deploy on bunny.net with the [bunny connector](.
 
 The connector talks HTTP, with its real client, to a local stand-in for bunny.net's API. At the end the
 demo lists what reached "bunny.net" (only the allowed and approved writes) and verifies the audit log.
+
+## Against your own bunny.net account
+
+1. Put the keys in a file outside the repository, readable only by you:
+   `mkdir -p ~/.config/sampsn && cp examples/cdn-deploy/bunny.env.example ~/.config/sampsn/bunny.env && chmod 600 ~/.config/sampsn/bunny.env`,
+   then fill in `BUNNY_STORAGE_KEY` there.
+2. In your own terminal: `examples/cdn-deploy/live-stack.sh` (engine, approvals service, signed audit log;
+   prints the inbox URL and your approver token).
+3. Register the connector with your agent: `claude mcp add sampsn-bunny --scope local -- "$PWD/examples/cdn-deploy/bunny-mcp.sh"`.
+   It reads the key file into its own process only; the agent may deploy only what is under `site/`.

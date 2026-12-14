@@ -1,7 +1,8 @@
+# Runs only by hand (Actions tab > ci > Run workflow): the maintainers run the same checks
+# locally before every push, so this repository uses no GitHub Actions minutes.
 name: ci
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 jobs:
   spec:
     runs-on: ubuntu-latest
@@ -42,6 +43,8 @@ jobs:
         run: cargo run --release -p action-firewall-pdp --example latency | tee -a "$GITHUB_STEP_SUMMARY"
   connectors:
     runs-on: ubuntu-latest
+    env:
+      AF_TEST_S3_ENDPOINT: http://127.0.0.1:59000
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -52,6 +55,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: S3 server standing in for bunny.net's S3 storage
+        run: |
+          docker run -d -p 59000:9000 -e MINIO_ROOT_USER=sampsn -e MINIO_ROOT_PASSWORD=test-storage-password \
+            -e MINIO_SITE_REGION=de minio/minio:latest server /data
+          for i in $(seq 30); do curl -sf localhost:59000/minio/health/live && break; sleep 1; done
       - run: cargo build -p action-firewall-pdp
       - run: pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce -e connectors/bunny
       - name: Connector tests, SAP and Salesforce (unit + end to end with engine, approvals and audit)

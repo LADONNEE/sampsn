@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/LADONNEE/action-firewall-core/spec/decision.schema.json",
+  "$id": "https://github.com/LADONNEE/sampsn/spec/decision.schema.json",
   "title": "Decision",
   "type": "object",
   "required": [

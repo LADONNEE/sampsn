@@ -4,7 +4,7 @@ description: SAMPSN by LADONNEE. Policy, approval and audit engine for AI agent 
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
-home: https://github.com/LADONNEE/action-firewall-core
+home: https://github.com/LADONNEE/sampsn
 annotations:
   artifacthub.io/displayName: SAMPSN
 maintainers:

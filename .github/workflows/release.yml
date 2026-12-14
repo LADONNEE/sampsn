@@ -1,16 +1,17 @@
 # Community release: build multi-arch images, push to GHCR, sign them (keyless cosign), attach
-# SBOMs, and push the Helm chart as an OCI artifact. Runs only when a tag like v0.1.0 is pushed.
+# SBOMs, and push the Helm chart as an OCI artifact. Runs only by hand, from a tag like v0.1.0
+# (Actions tab > release > Run workflow, "Use workflow from" the tag); it refuses to run from a branch.
 # Make the GHCR packages public once, in the package settings, after the first release.
 name: release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: read
   packages: write
   id-token: write   # keyless signing
 jobs:
   images:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -38,6 +39,7 @@ jobs:
       - uses: sigstore/cosign-installer@v3
       - run: cosign sign --yes ghcr.io/ladonnee/${{ matrix.name }}@${{ steps.build.outputs.digest }}
   chart:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: images
     runs-on: ubuntu-latest
     steps:
