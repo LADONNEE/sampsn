@@ -6,7 +6,11 @@ import pytest
 from action_firewall import ApprovalsClient, HttpDecider, Identity
 from mcp import Client
 
-from bunny_connector.api import BunnyError, HttpBunny, MockBunny, sha256_hex
+import datetime
+import os
+
+from bunny_connector.api import BunnyError, HttpBunny, MockBunny, NoCredentials, S3Bunny, api_from_env, md5_hex, \
+    sha256_hex, sigv4_headers
 from bunny_connector.fake_api import FakeBunny
 from bunny_connector.server import build_server, is_sensitive, plan_deploy
 
@@ -59,6 +63,62 @@ def test_plan_uploads_only_changed_files_and_prunes_on_request():
     assert p["uploads"] == ["index.html"] and p["deletes"] == [] and p["unchanged"] == 1
     assert plan_deploy(local, remote, prune=True)["deletes"] == ["gone.js"]
     assert plan_deploy(local, remote, True)["sha256"] != plan_deploy({**local, "index.html": b"other"}, remote, True)["sha256"]
+
+
+# ---- S3-compatible storage ----------------------------------------------------------------------
+
+def test_sigv4_matches_aws_published_example():
+    # "GET Object" example from AWS's Signature V4 documentation for S3 (header-based auth).
+    h = sigv4_headers("GET", "https://examplebucket.s3.amazonaws.com/test.txt", {"Range": "bytes=0-9"},
+                      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                      "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1",
+                      datetime.datetime(2013, 5, 24, tzinfo=datetime.timezone.utc))
+    assert h["authorization"] == (
+        "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
+        "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
+        "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
+
+
+def test_environment_chooses_the_storage_api(monkeypatch):
+    monkeypatch.setenv("BUNNY_STORAGE_ZONE", "sampsn")
+    monkeypatch.setenv("BUNNY_STORAGE_KEY", "pw")
+    monkeypatch.delenv("BUNNY_S3_ENDPOINT", raising=False)
+    assert type(api_from_env()) is HttpBunny
+    monkeypatch.setenv("BUNNY_S3_ENDPOINT", "de-s3.storage.bunnycdn.com")
+    api = api_from_env()
+    assert isinstance(api, S3Bunny) and api.s3_endpoint == "https://de-s3.storage.bunnycdn.com"
+    assert api._region() == "de" and api.storage_key == "pw" and api.checksum(b"x") == md5_hex(b"x")
+
+
+S3_ENDPOINT = os.environ.get("AF_TEST_S3_ENDPOINT")  # a MinIO server (scripts/ci-local.sh starts one)
+
+
+@pytest.mark.skipif(not S3_ENDPOINT, reason="set AF_TEST_S3_ENDPOINT to an S3 server (MinIO, user sampsn)")
+def test_s3_client_against_a_real_s3_server():
+    api = S3Bunny(storage_zone="sampsn", storage_key=os.environ.get("AF_TEST_S3_SECRET", "test-storage-password"),
+                  s3_endpoint=S3_ENDPOINT, s3_region=os.environ.get("AF_TEST_S3_REGION", "de"))
+    try:
+        api._s3("PUT", "sampsn")  # bunny.net creates the bucket with the zone; MinIO needs it made
+    except BunnyError as e:
+        assert "BucketAlreadyOwnedByYou" in str(e) or "409" in str(e)
+    for path in api.walk("sampsn"):
+        api.delete_file("sampsn", path)
+    assert api.walk("sampsn") == {}
+
+    files = {"index.html": b"<h1>SAMPSN</h1>", "assets/site.css": b"body{margin:0}", "a b/c+d.txt": b"odd names"}
+    for path, data in files.items():
+        api.upload("sampsn", path, data)
+    remote = api.walk("sampsn")
+    assert remote == {p: md5_hex(d) for p, d in files.items()}
+    # The deploy plan sees nothing to upload, then exactly the changed file.
+    assert plan_deploy(files, remote, prune=False, checksum=api.checksum)["uploads"] == []
+    changed = {**files, "index.html": b"<h1>v2</h1>"}
+    assert plan_deploy(changed, remote, prune=True, checksum=api.checksum)["uploads"] == ["index.html"]
+
+    api.delete_file("sampsn", "a b/c+d.txt")
+    assert "a b/c+d.txt" not in api.walk("sampsn")
+    with pytest.raises(NoCredentials):  # the zone password opens its own zone only
+        api.walk("ladonnee-www")
 
 
 # ---- The real HTTP client against the local stand-in of bunny.net's API --------------------------
@@ -194,3 +254,20 @@ def test_big_prune_needs_the_site_owner(stack, site):
     done = call(s, "deploy_site", **args, approval_id=first["approval_id"])
     assert done["status"] == "allow"
     assert sorted(api.storage["sampsn"]) == ["assets/app.css", "index.html"]
+
+
+@pytest.mark.skipif(not S3_ENDPOINT, reason="set AF_TEST_S3_ENDPOINT to an S3 server (MinIO, user sampsn)")
+def test_deploy_through_the_engine_with_s3_storage(pdp_url, site):
+    api = S3Bunny(storage_zone="sampsn", storage_key=os.environ.get("AF_TEST_S3_SECRET", "test-storage-password"),
+                  s3_endpoint=S3_ENDPOINT, s3_region=os.environ.get("AF_TEST_S3_REGION", "de"))
+    try:
+        api._s3("PUT", "sampsn")
+    except BunnyError:
+        pass
+    for path in api.walk("sampsn"):
+        api.delete_file("sampsn", path)
+    out = call(server(pdp_url, api, site), "deploy_site", local_dir="site", reason="Publish the landing page")
+    assert out["status"] == "allow" and out["plan"]["uploads"] == ["assets/app.css", "index.html"]
+    assert api.walk("sampsn") == {"index.html": md5_hex(b"<h1>SAMPSN</h1>"), "assets/app.css": md5_hex(b"body{margin:0}")}
+    again = call(server(pdp_url, api, site), "deploy_site", local_dir="site", reason="Publish the landing page")
+    assert again["status"] == "allow" and again["plan"]["uploads"] == [] and again["plan"]["unchanged"] == 2

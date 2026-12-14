@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/LADONNEE/action-firewall-core/spec/action-request.schema.json",
+  "$id": "https://github.com/LADONNEE/sampsn/spec/action-request.schema.json",
   "title": "ActionRequest",
   "description": "A tool call by an AI agent, normalised into a vendor-neutral shape.",
   "type": "object",

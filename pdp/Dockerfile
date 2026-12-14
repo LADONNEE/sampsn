@@ -12,7 +12,7 @@ LABEL org.opencontainers.image.title="action-firewall-pdp" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.description="SAMPSN decision engine for AI agent actions (Cedar, ext_authz, approvals, signed audit)" \
       org.opencontainers.image.vendor="LADONNEE Consulting" \
-      org.opencontainers.image.source="https://github.com/LADONNEE/action-firewall-core"
+      org.opencontainers.image.source="https://github.com/LADONNEE/sampsn"
 COPY --from=build /src/target/release/pdp /usr/local/bin/pdp
 COPY policies /etc/action-firewall/policies
 ENV PDP_POLICY_DIR=/etc/action-firewall/policies/starter

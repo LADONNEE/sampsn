@@ -43,7 +43,7 @@ kubectl -n action-firewall exec af-action-firewall-pdp-0 -- /usr/local/bin/pdp a
 
 Point the gateway's ext_authz filter at `af-action-firewall-pdp:9000` (see `examples/agentgateway`).
 Images are signed with Sigstore cosign (keyless, GitHub OIDC); verify with
-`cosign verify ghcr.io/ladonnee/action-firewall-pdp:<version> --certificate-identity-regexp 'https://github.com/LADONNEE/action-firewall-core/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+`cosign verify ghcr.io/ladonnee/action-firewall-pdp:<version> --certificate-identity-regexp 'https://github.com/LADONNEE/sampsn/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 
 ## Single VM: Docker Compose
 

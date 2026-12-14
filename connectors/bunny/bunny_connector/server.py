@@ -6,7 +6,7 @@ deploy would upload and delete, which pull zone a purge hits, the DNS record's c
 by the connector, so the agent cannot misstate them.
 
 Run over stdio: ``bunny-mcp``. Environment: PDP_URL, APPROVALS_URL, BUNNY_SYSTEM, BUNNY_AGENT_ID,
-BUNNY_ON_BEHALF_OF, BUNNY_USER_ROLES, BUNNY_DEPLOY_ROOT, and the credentials in ``api.HttpBunny.from_env``.
+BUNNY_ON_BEHALF_OF, BUNNY_USER_ROLES, BUNNY_DEPLOY_ROOT, and the credentials in ``api.api_from_env``.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Any
 from action_firewall import ApprovalsClient, Decider, Guard, HttpDecider, Identity
 from mcp.server.mcpserver import MCPServer
 
-from .api import BunnyApi, BunnyError, HttpBunny, NoCredentials, NotImplementedOnPurpose, record_type_code, record_type_name, \
+from .api import BunnyApi, BunnyError, HttpBunny, NoCredentials, api_from_env, NotImplementedOnPurpose, record_type_code, record_type_name, \
     sha256_hex
 
 INSTRUCTIONS = (
@@ -52,9 +52,13 @@ def identity_from_env() -> Identity:
     )
 
 
-def plan_deploy(local: dict[str, bytes], remote: dict[str, str], prune: bool) -> dict[str, Any]:
-    """What a deploy would do: upload new or changed files, and with prune delete remote files not in local."""
-    uploads = sorted(p for p, b in local.items() if remote.get(p) != sha256_hex(b))
+def plan_deploy(local: dict[str, bytes], remote: dict[str, str], prune: bool, checksum=sha256_hex) -> dict[str, Any]:
+    """What a deploy would do: upload new or changed files, and with prune delete remote files not in local.
+
+    ``remote`` maps paths to the checksum the storage API lists (``checksum`` computes the same for a local
+    file: SHA-256 for bunny's HTTP API, MD5 for its S3 API). The plan's own digest, which an approval is
+    bound to, is always SHA-256."""
+    uploads = sorted(p for p, b in local.items() if remote.get(p) != checksum(b))
     deletes = sorted(p for p in remote if p not in local) if prune else []
     digest = hashlib.sha256()
     for p in uploads:
@@ -69,7 +73,7 @@ def plan_deploy(local: dict[str, bytes], remote: dict[str, str], prune: bool) ->
 def build_server(api: BunnyApi | None = None, decider: Decider | None = None, identity: Identity | None = None,
                  system: str | None = None, approvals: ApprovalsClient | None = None,
                  deploy_root: str | os.PathLike | None = None, default_zone: str | None = None) -> MCPServer:
-    api = api or HttpBunny.from_env()
+    api = api or api_from_env()
     guard = Guard(decider or HttpDecider(), approvals or ApprovalsClient(), identity or identity_from_env(),
                   system or os.environ.get("BUNNY_SYSTEM", "bunny"))
     root = pathlib.Path(deploy_root or os.environ.get("BUNNY_DEPLOY_ROOT") or os.getcwd()).resolve()
@@ -108,7 +112,7 @@ def build_server(api: BunnyApi | None = None, decider: Decider | None = None, id
                 remote = api.walk(zone)
             except NoCredentials:
                 remote = {}  # a zone this connector has no key for: still asked (and audited); the policy decides
-            plan = plan_deploy(local, remote, prune)
+            plan = plan_deploy(local, remote, prune, getattr(api, "checksum", sha256_hex))
         except BunnyError as e:
             return err(e)
 
