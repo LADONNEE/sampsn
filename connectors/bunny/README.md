@@ -92,7 +92,7 @@ another user account, a container, or a small VM next to the engine; or don't gi
 | `BUNNY_S3_ENDPOINT`, `BUNNY_S3_REGION` | for a zone created with S3 compatibility: use its S3 API instead, e.g. `https://de-s3.storage.bunnycdn.com` (access key id = zone name, secret = `BUNNY_STORAGE_KEY`; region from the host unless set) |
 | `BUNNY_API_KEY` | scoped API key for purge and DNS (optional) |
 | `BUNNY_API_BASE` | default `https://api.bunny.net` |
-| `BUNNY_PULL_ZONES` | `id=name,...`, so a purge-only key need not read pull zones |
+| `BUNNY_PULL_ZONES` | `id=name,...` (e.g. `7196594=sampsn`), so a purge-only key need not read pull zones; anything else stops the connector at startup |
 | `BUNNY_DEPLOY_ROOT` | `deploy_site` only reads folders under it (default: working directory) |
 | `BUNNY_SYSTEM`, `BUNNY_AGENT_ID`, `BUNNY_AGENT_MODEL`, `BUNNY_ON_BEHALF_OF`, `BUNNY_USER_ROLES` | identity in the action request |
 | `PDP_URL`, `APPROVALS_URL` | the engine and the approvals service |

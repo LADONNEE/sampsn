@@ -10,7 +10,7 @@ import datetime
 import os
 
 from bunny_connector.api import BunnyError, HttpBunny, MockBunny, NoCredentials, S3Bunny, api_from_env, md5_hex, \
-    sha256_hex, sigv4_headers
+    parse_pull_zones, sha256_hex, sigv4_headers
 from bunny_connector.fake_api import FakeBunny
 from bunny_connector.server import build_server, is_sensitive, plan_deploy
 
@@ -88,6 +88,17 @@ def test_environment_chooses_the_storage_api(monkeypatch):
     api = api_from_env()
     assert isinstance(api, S3Bunny) and api.s3_endpoint == "https://de-s3.storage.bunnycdn.com"
     assert api._region() == "de" and api.storage_key == "pw" and api.checksum(b"x") == md5_hex(b"x")
+
+
+def test_pull_zones_need_an_id_and_a_name(monkeypatch):
+    assert parse_pull_zones(" 7196594=sampsn , 12=www ") == {7196594: "sampsn", 12: "www"}
+    assert parse_pull_zones("") == {}
+    for bad in ["7196594", "7196594=", "https://storage.bunnycdn.com/sampsn", "sampsn=7196594"]:
+        with pytest.raises(ValueError, match="BUNNY_PULL_ZONES"):
+            parse_pull_zones(bad)
+    monkeypatch.setenv("BUNNY_PULL_ZONES", "7196594")
+    with pytest.raises(ValueError, match="7196594=sampsn"):
+        api_from_env()
 
 
 S3_ENDPOINT = os.environ.get("AF_TEST_S3_ENDPOINT")  # a MinIO server (scripts/ci-local.sh starts one)
