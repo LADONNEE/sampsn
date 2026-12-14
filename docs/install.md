@@ -6,23 +6,23 @@ Everything runs in the customer's own account. No data leaves it; the engine mak
 Two key pairs are needed. Generate them with the engine image:
 
 ```
-docker run --rm ghcr.io/ladonnee/action-firewall-pdp:<version> keygen   # pair 1: approvals
-docker run --rm ghcr.io/ladonnee/action-firewall-pdp:<version> keygen   # pair 2: audit
+docker run --rm ghcr.io/ladonnee/sampsn-pdp:<version> keygen   # pair 1: approvals
+docker run --rm ghcr.io/ladonnee/sampsn-pdp:<version> keygen   # pair 2: audit
 ```
 
 ## Kubernetes (EKS, AKS, GKE): Helm
 
 ```
-kubectl create namespace action-firewall
-kubectl -n action-firewall create secret generic action-firewall-keys \
+kubectl create namespace sampsn
+kubectl -n sampsn create secret generic sampsn-keys \
   --from-literal=approval-signing-seed=<pair 1 seed> \
   --from-literal=approval-public-key=<pair 1 public key> \
   --from-literal=audit-signing-seed=<pair 2 seed> \
   --from-literal=approvers='{"<token>":{"id":"u-3001","groups":["credit-management"]}}' \
   --from-literal=license=<licence token, optional>
 
-helm install af oci://ghcr.io/ladonnee/charts/action-firewall --version <version> \
-  -n action-firewall --set secrets.existingSecret=action-firewall-keys
+helm install af oci://ghcr.io/ladonnee/charts/sampsn --version <version> \
+  -n sampsn --set secrets.existingSecret=sampsn-keys
 ```
 
 What you get:
@@ -36,14 +36,14 @@ What you get:
 Check it:
 
 ```
-kubectl -n action-firewall port-forward svc/af-action-firewall-pdp 8181 &
+kubectl -n sampsn port-forward svc/af-sampsn-pdp 8181 &
 curl -s localhost:8181/healthz
-kubectl -n action-firewall exec af-action-firewall-pdp-0 -- /usr/local/bin/pdp audit-verify /var/lib/action-firewall/audit.jsonl
+kubectl -n sampsn exec af-sampsn-pdp-0 -- /usr/local/bin/pdp audit-verify /var/lib/action-firewall/audit.jsonl
 ```
 
-Point the gateway's ext_authz filter at `af-action-firewall-pdp:9000` (see `examples/agentgateway`).
+Point the gateway's ext_authz filter at `af-sampsn-pdp:9000` (see `examples/agentgateway`).
 Images are signed with Sigstore cosign (keyless, GitHub OIDC); verify with
-`cosign verify ghcr.io/ladonnee/action-firewall-pdp:<version> --certificate-identity-regexp 'https://github.com/LADONNEE/sampsn/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
+`cosign verify ghcr.io/ladonnee/sampsn-pdp:<version> --certificate-identity-regexp 'https://github.com/LADONNEE/sampsn/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 
 ## Single VM: Docker Compose
 

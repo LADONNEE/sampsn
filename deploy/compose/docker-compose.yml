@@ -1,7 +1,7 @@
 # Single-host install (also what the AMI runs). Fill in .env first: see .env.example.
 services:
   pdp:
-    image: ${PDP_IMAGE:-ghcr.io/ladonnee/action-firewall-pdp:latest}
+    image: ${PDP_IMAGE:-ghcr.io/ladonnee/sampsn-pdp:latest}
     restart: unless-stopped
     environment:
       PDP_APPROVAL_PUBKEYS: ${APPROVAL_PUBLIC_KEY}
@@ -16,7 +16,7 @@ services:
       - "127.0.0.1:8181:8181"
       - "127.0.0.1:9000:9000"
   approvals:
-    image: ${APPROVALS_IMAGE:-ghcr.io/ladonnee/action-firewall-approvals:latest}
+    image: ${APPROVALS_IMAGE:-ghcr.io/ladonnee/sampsn-approvals:latest}
     restart: unless-stopped
     environment:
       APPROVAL_SIGNING_SEED: ${APPROVAL_SEED}

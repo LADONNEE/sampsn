@@ -1,4 +1,4 @@
-action-firewall {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+SAMPSN {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
 
 Decision engine (HTTP):    http://{{ include "af.fullname" . }}-pdp.{{ .Release.Namespace }}:8181
 Envoy ext_authz (gRPC):    {{ include "af.fullname" . }}-pdp.{{ .Release.Namespace }}:9000
