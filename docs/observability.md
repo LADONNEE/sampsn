@@ -45,6 +45,7 @@ Amounts, justifications, the person the agent acts for and approval tokens are n
 | `action_firewall.decisions` | counter | `outcome`, `enforced`, `system`, `action`, `reason` |
 | `action_firewall.decision.duration` | histogram (s) | `outcome` |
 | `action_firewall.approvals.redeemed` | counter | `result`: `used`, `approval-already-used`, `approval-service-unavailable`, ... |
+| `action_firewall.audit.write_failures` | counter | none: an audit record could not be written (alert on any increase) |
 
 ## Approvals service
 

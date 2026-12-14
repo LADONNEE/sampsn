@@ -14,6 +14,8 @@
 //! - `action_firewall.decisions` (counter): outcome, enforced, system, action, reason
 //! - `action_firewall.decision.duration` (histogram, seconds): outcome
 //! - `action_firewall.approvals.redeemed` (counter): result
+//! - `action_firewall.audit.write_failures` (counter): audit records that could not be written
+//!   (the action was refused, or let through in shadow mode)
 
 use crate::model::{ActionRequest, Decision, Outcome};
 use opentelemetry::{
@@ -100,6 +102,7 @@ struct Instruments {
     decisions: Counter<u64>,
     duration: Histogram<f64>,
     redeemed: Counter<u64>,
+    audit_failures: Counter<u64>,
 }
 
 fn instruments() -> &'static Instruments {
@@ -122,6 +125,10 @@ fn instruments() -> &'static Instruments {
             redeemed: m
                 .u64_counter("action_firewall.approvals.redeemed")
                 .with_description("Single-use approval redemptions, by result")
+                .build(),
+            audit_failures: m
+                .u64_counter("action_firewall.audit.write_failures")
+                .with_description("Audit records that could not be written (disk full, volume lost)")
                 .build(),
         }
     })
@@ -150,6 +157,10 @@ pub fn record(req: &ActionRequest, d: &Decision, enforced: bool, seconds: f64) {
         ],
     );
     i.duration.record(seconds, &[KeyValue::new("outcome", outcome)]);
+}
+
+pub fn audit_write_failed() {
+    instruments().audit_failures.add(1, &[]);
 }
 
 pub fn redeemed(result: &'static str) {

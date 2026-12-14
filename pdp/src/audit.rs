@@ -26,6 +26,19 @@ struct State {
     file: File,
     prev: String,
     seq: u64,
+    /// Length of the file after the last complete record: a failed write is cut back to it.
+    len: u64,
+}
+
+/// What `/healthz` reports about writing audit records.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WriteStatus {
+    /// The last write succeeded (true before the first write).
+    pub ok: bool,
+    /// Failed writes since the engine started.
+    pub failures: u64,
+    pub last_error: Option<String>,
+    pub last_error_at_ms: Option<u64>,
 }
 
 /// What `/healthz` reports about KMS checkpoints.
@@ -46,6 +59,14 @@ pub struct AuditLog {
     state: Mutex<State>,
     key: Option<SigningKey>,
     checkpoint: Mutex<CheckpointStatus>,
+    writes: Mutex<WriteStatus>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn hex(b: &[u8]) -> String {
@@ -100,10 +121,41 @@ impl AuditLog {
             }
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let len = file.metadata()?.len();
         Ok(Self {
-            state: Mutex::new(State { file, prev, seq }),
+            state: Mutex::new(State { file, prev, seq, len }),
             key,
             checkpoint: Mutex::new(cp),
+            writes: Mutex::new(WriteStatus {
+                ok: true,
+                failures: 0,
+                last_error: None,
+                last_error_at_ms: None,
+            }),
+        })
+    }
+
+    /// A log on an already open, empty file. For tests: a read-only file makes every write fail,
+    /// like a full disk.
+    #[doc(hidden)]
+    pub fn from_file(file: File, key: Option<SigningKey>) -> anyhow::Result<Self> {
+        let len = file.metadata()?.len();
+        anyhow::ensure!(len == 0, "from_file needs an empty file");
+        Ok(Self {
+            state: Mutex::new(State {
+                file,
+                prev: GENESIS.to_owned(),
+                seq: 0,
+                len,
+            }),
+            key,
+            checkpoint: Mutex::new(CheckpointStatus::default()),
+            writes: Mutex::new(WriteStatus {
+                ok: true,
+                failures: 0,
+                last_error: None,
+                last_error_at_ms: None,
+            }),
         })
     }
 
@@ -122,6 +174,10 @@ impl AuditLog {
         self.checkpoint.lock().ok()?.last_record_seq
     }
 
+    pub fn write_status(&self) -> Option<WriteStatus> {
+        self.writes.lock().ok().map(|w| w.clone())
+    }
+
     pub fn update_checkpoint_status(&self, f: impl FnOnce(&mut CheckpointStatus)) {
         if let Ok(mut cp) = self.checkpoint.lock() {
             f(&mut cp);
@@ -133,8 +189,28 @@ impl AuditLog {
         Ok(self.append_seq(kind, body)?.1)
     }
 
-    /// Append one record; returns its sequence and hash.
+    /// Append one record; returns its sequence and hash. A failed write leaves the file as it was
+    /// (a partly written line is cut off) and is counted in [`AuditLog::write_status`].
     pub fn append_seq(&self, kind: &str, body: Value) -> anyhow::Result<(u64, String)> {
+        let result = self.try_append(kind, body);
+        if let Ok(mut w) = self.writes.lock() {
+            match &result {
+                Ok(_) => w.ok = true,
+                Err(e) => {
+                    w.ok = false;
+                    w.failures += 1;
+                    w.last_error = Some(e.to_string());
+                    w.last_error_at_ms = Some(now_ms());
+                }
+            }
+        }
+        if result.is_err() {
+            crate::otel::audit_write_failed();
+        }
+        result
+    }
+
+    fn try_append(&self, kind: &str, body: Value) -> anyhow::Result<(u64, String)> {
         let ts_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
         let mut st = self.state.lock().map_err(|_| anyhow::anyhow!("audit lock poisoned"))?;
         let seq = st.seq + 1;
@@ -143,8 +219,14 @@ impl AuditLog {
         if let Some(k) = &self.key {
             line["sig"] = json!(B64.encode(k.sign(hash.as_bytes()).to_bytes()));
         }
-        writeln!(st.file, "{line}")?;
-        st.file.flush()?;
+        let bytes = format!("{line}\n").into_bytes();
+        if let Err(e) = st.file.write_all(&bytes).and_then(|_| st.file.flush()) {
+            // Disk full mid-line: drop the partial line so the chain stays verifiable.
+            let len = st.len;
+            let _ = st.file.set_len(len);
+            return Err(e.into());
+        }
+        st.len += bytes.len() as u64;
         st.prev = hash.clone();
         st.seq = seq;
         Ok((seq, hash))

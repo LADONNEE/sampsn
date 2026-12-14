@@ -48,6 +48,15 @@ With `PDP_AUDIT_LOG` set, every decision (request + decision) and every reported
 (`POST /v0/audit/outcome`, for example the SAP change id) is appended as one signed, hash-chained
 record.
 
+No record, no action: if a record cannot be written (disk full, volume lost), an action that would
+have been allowed or sent for approval is denied with the reason `audit-unavailable`, and nothing
+executes. A partly written line is cut off, so the log still verifies. `/healthz` then shows
+`"status": "degraded"` and `audit_writes` (`ok`, `failures`, `last_error`, `last_error_at_ms`),
+and the counter `action_firewall.audit.write_failures` rises. `/healthz` still answers 200: a
+restart does not free a disk, so fix the volume and decisions are allowed again with the next
+successful write. In shadow mode the action still goes through (shadow never blocks); the failure
+is counted all the same.
+
 ## Decision rules
 
 - Cedar `permit` matched and nothing forbids: **allow** (plus any `@obligation`).

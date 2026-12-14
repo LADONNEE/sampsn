@@ -93,7 +93,13 @@ async fn health(State(s): State<AppState>) -> impl IntoResponse {
         "shadow_systems": s.mode.systems,
         "identity": s.identity.as_ref().map(|i| i.describe()),
         "audit_checkpoint": s.audit.as_deref().and_then(|a| a.checkpoint_status()),
+        "audit_writes": s.audit.as_deref().and_then(|a| a.write_status()),
     });
+    // Still 200: a restart does not free a disk. Monitoring alerts on "degraded" or on the
+    // action_firewall.audit.write_failures metric; actions are refused meanwhile.
+    if s.audit.as_deref().and_then(|a| a.write_status()).is_some_and(|w| !w.ok) {
+        body["status"] = json!("degraded");
+    }
     if let (Some(extra), Some(obj)) = (&s.extra_health, body.as_object_mut()) {
         obj.extend(extra());
     }
@@ -143,7 +149,11 @@ fn trace_headers(headers: &HeaderMap) -> HashMap<String, String> {
 }
 
 /// Everything after policy evaluation, shared by every entry point: redeem a single-use approval,
-/// apply shadow mode, settle the running totals, log and audit. Returns the answer for the caller.
+/// apply shadow mode, audit, settle the running totals and log. Returns the answer for the caller.
+///
+/// Fail closed on the audit log: the record is written before the answer goes out, and when it
+/// cannot be written (disk full, volume lost) the action is refused with `audit-unavailable`.
+/// Shadow mode never blocks, so there the action still goes through; the failure is counted.
 #[allow(clippy::too_many_arguments)]
 pub async fn conclude(
     engine: &Engine,
@@ -156,17 +166,35 @@ pub async fn conclude(
     started: Instant,
 ) -> Decision {
     let d = crate::redeem::finalize(redeemer, d, req).await;
-    let answer = mode.answer(req, &d);
+    let mut answer = mode.answer(req, &d);
+    let enforced = answer.shadow.is_none();
+    // No record, no action.
+    if !record_with(audit, req, &d, who, !enforced) && enforced && answer.outcome != crate::model::Outcome::Deny {
+        tracing::warn!(target: "audit", request_id = %d.request_id, "action refused: audit record could not be written");
+        answer = audit_unavailable(answer);
+    }
     // The action goes ahead exactly when the answer is allow: count it, or drop its reservation.
     engine
         .settle_totals(req, answer.outcome == crate::model::Outcome::Allow)
         .await;
-    let enforced = answer.shadow.is_none();
     crate::otel::record(req, &d, enforced, started.elapsed().as_secs_f64());
     crate::otel::finish_span(&tracing::Span::current(), req, &d, enforced);
-    log_decision(req, &d, started, answer.shadow.is_some());
-    record_with(audit, req, &d, who, answer.shadow.is_some());
+    log_decision(req, &d, started, !enforced);
     answer
+}
+
+/// The answer when the audit record could not be written: a refusal, whatever policy said.
+pub fn audit_unavailable(d: Decision) -> Decision {
+    Decision {
+        outcome: crate::model::Outcome::Deny,
+        reasons: vec!["audit-unavailable".to_owned()],
+        approval: None,
+        obligations: Vec::new(),
+        approved_by: None,
+        shadow: None,
+        errors: vec!["the audit record could not be written; nothing was executed".to_owned()],
+        ..d
+    }
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -209,8 +237,9 @@ async fn outcome(State(s): State<AppState>, Peer(peer): Peer, Json(o): Json<Outc
     }
 }
 
-/// Append the request and decision to the audit log, if one is configured.
-pub fn record(audit: Option<&AuditLog>, req: &ActionRequest, d: &Decision) {
+/// Append the request and decision to the audit log, if one is configured. False when a
+/// configured log could not be written.
+pub fn record(audit: Option<&AuditLog>, req: &ActionRequest, d: &Decision) -> bool {
     record_with(audit, req, d, None, false)
 }
 
@@ -222,7 +251,7 @@ pub fn record_with(
     d: &Decision,
     who: Option<&VerifiedAgent>,
     shadow: bool,
-) {
+) -> bool {
     if let Some(a) = audit {
         let mut body = json!({ "request": req, "decision": d });
         if let Some(v) = who {
@@ -233,8 +262,10 @@ pub fn record_with(
         }
         if let Err(e) = a.append("decision", body) {
             tracing::error!(target: "audit", error = %e, request_id = %d.request_id, "audit append failed");
+            return false;
         }
     }
+    true
 }
 
 async fn mcp_check(
