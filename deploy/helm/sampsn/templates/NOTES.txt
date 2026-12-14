@@ -10,6 +10,9 @@ Point your agent gateway's extAuthz at the gRPC address, or your connectors at P
 Licence status: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "af.fullname" . }}-pdp 8181 && curl localhost:8181/healthz
 Verify an audit log (the image has no shell or tar, so run the check inside the pod):
   kubectl -n {{ .Release.Namespace }} exec {{ include "af.fullname" . }}-pdp-0 -- /usr/local/bin/pdp audit-verify /var/lib/action-firewall/audit.jsonl <audit public key>
+Every replica keeps its own log. To check them all at once, copy each out with
+  kubectl -n {{ .Release.Namespace }} exec {{ include "af.fullname" . }}-pdp-<n> -- /usr/local/bin/pdp audit-cat /var/lib/action-firewall/audit.jsonl > audit/pdp-<n>.jsonl
+and run: pdp audit-verify audit/ <audit public key>   (docs/install.md)
 {{- if .Values.pdp.audit.checkpoint.signer }}
   add: --checkpoint-key "<PEM public key of {{ .Values.pdp.audit.checkpoint.key }}>"  (see docs/enterprise.md)
 {{- end }}

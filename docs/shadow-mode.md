@@ -46,11 +46,17 @@ shadowed like any policy result, so a pilot also shows identity set-up problems 
 
 ## Read the results
 
-The audit log records the real decision with `"mode": "shadow"`:
+The audit log records the real decision with `"mode": "shadow"`. Each engine replica keeps its own
+log: copy them out (the image has no shell, `audit-cat` prints a log as is), then verify and report
+over all of them at once:
 
 ```sh
-kubectl exec af-sampsn-pdp-0 -- /usr/local/bin/pdp audit-report \
-  /var/lib/action-firewall/audit.jsonl --since 2026-12-01 --examples 20
+mkdir -p audit
+for i in 0 1; do   # one per engine replica
+  kubectl exec af-sampsn-pdp-$i -- /usr/local/bin/pdp audit-cat /var/lib/action-firewall/audit.jsonl > audit/pdp-$i.jsonl
+done
+pdp audit-verify audit/ <audit public key>        # every replica's chain and signatures
+pdp audit-report audit/ --since 2026-12-01 --examples 20
 ```
 
 ```json
@@ -62,13 +68,14 @@ kubectl exec af-sampsn-pdp-0 -- /usr/local/bin/pdp audit-report \
   "would_block_by_agent": { "o2c-assistant": 42 },
   "would_block_by_system": { "sap-s4-prod": 42 },
   "would_block_by_action": { "sales_order.release_credit_block": 35, ... },
-  "examples": [ { "request_id": "...", "would_be": "require_approval", "reasons": [...], ... } ]
+  "examples": [ { "request_id": "...", "would_be": "require_approval", "reasons": [...], ... } ],
+  "files": [ { "path": "audit/pdp-0.jsonl", "decisions": 770 }, { "path": "audit/pdp-1.jsonl", "decisions": 762 } ]
 }
 ```
 
-`--since` takes epoch milliseconds, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` (UTC). Each engine
-replica keeps its own log, so run the report on each and add the numbers. Run `pdp audit-verify`
-first when the report goes to an auditor: the report reads the log but does not check its chain.
+`--since` takes epoch milliseconds, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` (UTC). Both commands take
+files or folders of `*.jsonl` files; `files` shows each log's share. Run `pdp audit-verify` first when
+the report goes to an auditor: the report reads the logs but does not check their chains.
 
 ## Switch to enforcement
 

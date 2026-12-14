@@ -41,6 +41,21 @@ curl -s localhost:8181/healthz
 kubectl -n sampsn exec af-sampsn-pdp-0 -- /usr/local/bin/pdp audit-verify /var/lib/action-firewall/audit.jsonl
 ```
 
+Each engine replica keeps its own signed audit log on its own volume. Volumes are kept when the
+engine scales down or is uninstalled. To check every replica at once, copy the logs out and verify
+the folder:
+
+```
+mkdir -p audit
+for i in 0 1; do
+  kubectl -n sampsn exec af-sampsn-pdp-$i -- /usr/local/bin/pdp audit-cat /var/lib/action-firewall/audit.jsonl > audit/pdp-$i.jsonl
+done
+pdp audit-verify audit/ <audit public key>
+```
+
+Without `pdp` on your machine, run the same check with the image:
+`docker run --rm -v "$PWD/audit:/audit:ro" ghcr.io/ladonnee/sampsn-pdp:<version> audit-verify /audit <audit public key>`.
+
 Point the gateway's ext_authz filter at `af-sampsn-pdp:9000` (see `examples/agentgateway`).
 Images are signed with Sigstore cosign (keyless, GitHub OIDC); verify with
 `cosign verify ghcr.io/ladonnee/sampsn-pdp:<version> --certificate-identity-regexp 'https://github.com/LADONNEE/sampsn/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
@@ -59,5 +74,6 @@ Ports bind to 127.0.0.1 only; put your gateway or reverse proxy in front.
 ## Upgrades and backups
 
 - Policies are files: keep them in git and roll them out with `helm upgrade`.
-- Back up the audit volumes (append-only, verifiable with `audit-verify`) and the approvals volume.
+- Back up the audit volumes (append-only, verifiable with `audit-verify`; `audit-cat` copies a log out)
+  and the approvals volume.
 - Rotate the approval key pair by deploying the new public key first, then the new seed.

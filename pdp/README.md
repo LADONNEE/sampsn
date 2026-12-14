@@ -26,8 +26,11 @@ Stateless Rust service. Loads every `*.cedar` file from `PDP_POLICY_DIR`, evalua
 | `PDP_LICENSE` / `PDP_LICENSE_FILE` | none | [Enterprise] LADONNEE licence token; without it the engine runs in evaluation mode, decisions unchanged ([docs/enterprise.md](../docs/enterprise.md)) |
 | `RUST_LOG` | `info` | one JSON line per decision, target `decision` |
 
-Subcommands: `pdp keygen` prints a new key pair; `pdp audit-report <log>` summarises decisions and what shadow mode would have blocked; `pdp audit-verify <log> [pubkey]` checks the chain
-and signatures and names the first modified, missing or reordered line (exit code 2).
+Subcommands: `pdp keygen` prints a new key pair; `pdp audit-report <log>...` summarises decisions and what shadow mode would have blocked; `pdp audit-verify <log>... [pubkey]` checks the chain
+and signatures and names the first modified, missing or reordered line (exit code 2); `pdp audit-cat <log>`
+prints a log as is, to copy it out of the shell-less image. `<log>...` is one or more files, or folders of
+`*.jsonl` files (one per engine replica): verify checks every log and names each broken one, report adds
+them up with a count per file.
 
 ## Approvals
 
