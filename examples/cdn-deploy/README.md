@@ -22,4 +22,5 @@ demo lists what reached "bunny.net" (only the allowed and approved writes) and v
 2. In your own terminal: `examples/cdn-deploy/live-stack.sh` (engine, approvals service, signed audit log;
    prints the inbox URL and your approver token).
 3. Register the connector with your agent: `claude mcp add sampsn-bunny --scope local -- "$PWD/examples/cdn-deploy/bunny-mcp.sh"`.
-   It reads the key file into its own process only; the agent may deploy only what is under `site/`.
+   It reads the key file into its own process only; the agent may deploy only what is under the site folder
+   (`SAMPSN_SITE_DIR`, default `../sampsn-site/public` next to this checkout).

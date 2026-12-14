@@ -2,7 +2,7 @@
 
 `sampsn-demo.mp4` (58 s, 1280x720, captioned) shows the SAP order-to-cash demo: five decisions, the
 approval in the inbox with the four-eyes refusal, the retry, and the verified audit trail.
-`sampsn-demo-poster.png` is its poster frame. The landing page in `site/` uses copies of both.
+`sampsn-demo-poster.png` is its poster frame. The landing page (repository `LADONNEE/sampsn-site`) uses copies of both; `record.sh` copies them there when it is checked out next to this one.
 
 Nothing on screen is typed by hand. `record.sh` rebuilds everything from a fresh run:
 
