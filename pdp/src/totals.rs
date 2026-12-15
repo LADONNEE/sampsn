@@ -286,10 +286,12 @@ impl Guard<'_> {
             if index.contains_key(&req.request_id) {
                 return Ok(());
             }
-            self.totals
-                .len
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < max).then_some(n + 1))
-                .map_err(|_| format!("running totals hold {max} entries (PDP_TOTALS_MAX_ENTRIES)"))?;
+            // Every increment happens under `index`, so check-then-add cannot overshoot; decrements
+            // (prune, release) only make room.
+            if self.totals.len.load(Ordering::Relaxed) >= max {
+                return Err(format!("running totals hold {max} entries (PDP_TOTALS_MAX_ENTRIES)"));
+            }
+            self.totals.len.fetch_add(1, Ordering::Relaxed);
             index.insert(req.request_id.clone(), self.key.clone());
         }
         let (currency, minor) = minor_of(req);
