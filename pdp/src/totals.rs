@@ -14,7 +14,8 @@
 //! Amounts only add up within one currency: a total in another currency counts as 0.
 //!
 //! An allowed action is reserved under the same lock as its evaluation, so two concurrent calls
-//! cannot both slip under a cap. A reservation is released when the action does not go ahead
+//! cannot both slip under a cap. The lock is per (agent, action): different agents, or different
+//! actions of one agent, are decided in parallel. A reservation is released when the action does not go ahead
 //! after all (the approval could not be redeemed) or the connector reports it failed.
 //! The agent is `actor.agent.id` without a `@version` suffix.
 //!
@@ -24,10 +25,14 @@
 
 use crate::model::ActionRequest;
 use crate::{engine::Engine, identity::VerifiedAgent, model::Decision, BoxFut};
+use parking_lot::{ArcMutexGuard, Mutex, RawMutex};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
 };
 
 pub const HOUR_MS: u64 = 3_600_000;
@@ -41,25 +46,28 @@ struct Entry {
     minor: i64,
 }
 
-#[derive(Default)]
-struct Inner {
-    by_key: HashMap<(String, String), VecDeque<Entry>>,
-    /// request_id -> key, to release a reservation.
-    index: HashMap<String, (String, String)>,
-    len: usize,
-}
+type Key = (String, String);
+type Queue = VecDeque<Entry>;
 
+/// Lock order: a key's queue may be held while taking `keys` or `index` briefly; nothing waits for
+/// a queue while holding `keys` or `index`.
 pub struct Totals {
-    inner: Mutex<Inner>,
+    /// One queue per (agent, action), each with its own lock.
+    keys: Mutex<HashMap<Key, Arc<Mutex<Queue>>>>,
+    /// request_id -> key, to release a reservation and to make reserving idempotent.
+    index: Mutex<HashMap<String, Key>>,
+    /// Entries in all queues, against `max_entries`.
+    len: AtomicUsize,
     max_entries: usize,
 }
 
 /// Held while one write is evaluated; reserving through it is atomic with the totals it read.
+/// Holds the lock of this request's (agent, action) only.
 pub struct Guard<'a> {
-    inner: std::sync::MutexGuard<'a, Inner>,
-    key: (String, String),
+    totals: &'a Totals,
+    queue: ArcMutexGuard<RawMutex, Queue>,
+    key: Key,
     now_ms: u64,
-    max_entries: usize,
 }
 
 pub fn now_ms() -> u64 {
@@ -106,7 +114,9 @@ fn minor_of(req: &ActionRequest) -> (Option<String>, i64) {
 impl Totals {
     pub fn new(max_entries: usize) -> Self {
         Self {
-            inner: Mutex::new(Inner::default()),
+            keys: Mutex::new(HashMap::new()),
+            index: Mutex::new(HashMap::new()),
+            len: AtomicUsize::new(0),
             max_entries,
         }
     }
@@ -121,7 +131,7 @@ impl Totals {
     }
 
     pub fn len(&self) -> usize {
-        self.inner.lock().map(|i| i.len).unwrap_or(0)
+        self.len.load(Ordering::Relaxed)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -130,15 +140,16 @@ impl Totals {
 
     /// Lock the totals for one write at `now_ms`.
     pub fn lock(&self, req: &ActionRequest, now_ms: u64) -> Guard<'_> {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let key = key_of(req);
-        inner.prune_key(&key, now_ms);
-        Guard {
-            inner,
+        let queue = self.keys.lock().entry(key.clone()).or_default().clone();
+        let mut g = Guard {
+            totals: self,
+            queue: queue.lock_arc(),
             key,
             now_ms,
-            max_entries: self.max_entries,
-        }
+        };
+        g.prune();
+        g
     }
 
     /// Record an action that went ahead without a reservation (e.g. in shadow mode). Idempotent.
@@ -153,15 +164,16 @@ impl Totals {
 
     /// Undo a reservation: the action did not happen after all. Idempotent.
     pub fn release(&self, request_id: &str) {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(key) = inner.index.remove(request_id) {
-            if let Some(q) = inner.by_key.get_mut(&key) {
-                let before = q.len();
-                q.retain(|e| e.request_id != request_id);
-                let removed = before - q.len();
-                inner.len -= removed;
-            }
-        }
+        let Some(key) = self.index.lock().remove(request_id) else {
+            return;
+        };
+        let Some(queue) = self.keys.lock().get(&key).cloned() else {
+            return;
+        };
+        let mut q = queue.lock();
+        let before = q.len();
+        q.retain(|e| e.request_id != request_id);
+        self.len.fetch_sub(before - q.len(), Ordering::Relaxed);
     }
 
     /// Rebuild from an audit log (JSON lines): writes allowed or let through in the last 24 hours,
@@ -221,29 +233,31 @@ pub fn is_failure(status: &str) -> bool {
     matches!(status, "failed" | "error" | "rejected_by_system" | "not_applied")
 }
 
-impl Inner {
-    fn prune_key(&mut self, key: &(String, String), now_ms: u64) {
-        let Some(q) = self.by_key.get_mut(key) else {
-            return;
-        };
-        while q.front().is_some_and(|e| e.ts_ms + DAY_MS <= now_ms) {
-            let e = q.pop_front().expect("front exists");
-            self.index.remove(&e.request_id);
-            self.len -= 1;
+impl Guard<'_> {
+    /// Drop this key's entries older than 24 hours.
+    fn prune(&mut self) {
+        let mut expired = Vec::new();
+        while self.queue.front().is_some_and(|e| e.ts_ms + DAY_MS <= self.now_ms) {
+            expired.push(self.queue.pop_front().expect("front exists").request_id);
         }
-        if q.is_empty() {
-            self.by_key.remove(key);
+        if expired.is_empty() {
+            return;
+        }
+        self.totals.len.fetch_sub(expired.len(), Ordering::Relaxed);
+        let mut index = self.totals.index.lock();
+        for id in expired {
+            if index.get(&id) == Some(&self.key) {
+                index.remove(&id);
+            }
         }
     }
-}
 
-impl Guard<'_> {
     /// The `context.totals` record for this request: what was allowed before it.
     pub fn context(&self, req: &ActionRequest) -> Value {
         let (currency, _) = minor_of(req);
         let (mut hc, mut dc, mut hm, mut dm) = (0i64, 0i64, 0i64, 0i64);
-        if let Some(q) = self.inner.by_key.get(&self.key) {
-            for e in q {
+        {
+            for e in self.queue.iter() {
                 if e.request_id == req.request_id {
                     continue;
                 }
@@ -266,14 +280,17 @@ impl Guard<'_> {
 
     /// Count this allowed action. Err when the store is full (the caller denies: fail closed).
     pub fn reserve(&mut self, req: &ActionRequest) -> Result<(), String> {
-        if self.inner.index.contains_key(&req.request_id) {
-            return Ok(());
-        }
-        if self.inner.len >= self.max_entries {
-            return Err(format!(
-                "running totals hold {} entries (PDP_TOTALS_MAX_ENTRIES)",
-                self.max_entries
-            ));
+        let max = self.totals.max_entries;
+        {
+            let mut index = self.totals.index.lock();
+            if index.contains_key(&req.request_id) {
+                return Ok(());
+            }
+            self.totals
+                .len
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < max).then_some(n + 1))
+                .map_err(|_| format!("running totals hold {max} entries (PDP_TOTALS_MAX_ENTRIES)"))?;
+            index.insert(req.request_id.clone(), self.key.clone());
         }
         let (currency, minor) = minor_of(req);
         let entry = Entry {
@@ -282,13 +299,30 @@ impl Guard<'_> {
             currency,
             minor,
         };
-        let q = self.inner.by_key.entry(self.key.clone()).or_default();
         // Keep the queue ordered by time (restored entries arrive in log order anyway).
-        let pos = q.iter().rposition(|e| e.ts_ms <= entry.ts_ms).map_or(0, |p| p + 1);
-        q.insert(pos, entry);
-        self.inner.index.insert(req.request_id.clone(), self.key.clone());
-        self.inner.len += 1;
+        let pos = self
+            .queue
+            .iter()
+            .rposition(|e| e.ts_ms <= entry.ts_ms)
+            .map_or(0, |p| p + 1);
+        self.queue.insert(pos, entry);
         Ok(())
+    }
+}
+
+impl Drop for Guard<'_> {
+    /// Forget an empty queue nobody else is waiting for, so idle keys don't pile up.
+    fn drop(&mut self) {
+        if !self.queue.is_empty() {
+            return;
+        }
+        let mut keys = self.totals.keys.lock();
+        let mine = ArcMutexGuard::mutex(&self.queue);
+        // The map and this guard: no other caller holds or waits for this queue. Clones are only
+        // taken under `keys`, which is held here, so the count can't rise meanwhile.
+        if Arc::strong_count(mine) == 2 && keys.get(&self.key).is_some_and(|q| Arc::ptr_eq(q, mine)) {
+            keys.remove(&self.key);
+        }
     }
 }
 

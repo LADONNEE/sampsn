@@ -141,6 +141,80 @@ fn concurrent_calls_cannot_both_slip_under_the_cap() {
     assert_eq!(allowed, 1);
 }
 
+#[test]
+fn different_agents_do_not_wait_for_each_other() {
+    let t = Arc::new(Totals::new(100));
+    let a = release("k1", "agent-a", 10.0, "EUR");
+    let held = t.lock(&a, pdp::totals::now_ms()); // agent-a's lock stays held
+    let t2 = t.clone();
+    let other = std::thread::spawn(move || {
+        let b = release("k2", "agent-b", 10.0, "EUR");
+        t2.lock(&b, pdp::totals::now_ms()).reserve(&b).unwrap();
+    });
+    // Before: one lock for the whole engine, so this thread waited forever.
+    for _ in 0..200 {
+        if other.is_finished() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(other.is_finished(), "agent-b waited for agent-a's lock");
+    other.join().unwrap();
+    drop(held);
+    assert_eq!(t.len(), 1);
+}
+
+#[test]
+fn many_agents_in_parallel_keep_exact_caps_and_counts() {
+    let e = Arc::new(starter().with_totals(Arc::new(Totals::new(10_000))));
+    // 8 agents x 24 threads: each agent fits 11 x 45,000 a day (cap 500,000), so exactly 11 each.
+    let handles: Vec<_> = (0..8 * 24)
+        .map(|i| {
+            let e = e.clone();
+            std::thread::spawn(move || {
+                let agent = format!("agent-{}", i % 8);
+                let o = e.decide(&release(&format!("m{i}"), &agent, 45_000.0, "EUR")).outcome;
+                (agent, o)
+            })
+        })
+        .collect();
+    let mut allowed = std::collections::HashMap::<String, usize>::new();
+    for h in handles {
+        let (agent, o) = h.join().unwrap();
+        if o == Outcome::Allow {
+            *allowed.entry(agent).or_default() += 1;
+        }
+    }
+    assert_eq!(allowed.len(), 8);
+    assert!(allowed.values().all(|n| *n == 11), "{allowed:?}");
+    assert_eq!(e.totals().len(), 8 * 11);
+    // Releasing and re-reserving keeps the count right; reserving twice counts once.
+    e.totals().release("m0");
+    e.totals().release("m0");
+    assert_eq!(e.totals().len(), 8 * 11 - 1);
+}
+
+#[test]
+fn the_entry_limit_holds_across_agents_in_parallel() {
+    let e = Arc::new(starter().with_totals(Arc::new(Totals::new(5))));
+    let handles: Vec<_> = (0..32)
+        .map(|i| {
+            let e = e.clone();
+            std::thread::spawn(move || {
+                e.decide(&release(&format!("l{i}"), &format!("agent-{i}"), 10.0, "EUR"))
+                    .outcome
+            })
+        })
+        .collect();
+    let allowed = handles
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .filter(|o| *o == Outcome::Allow)
+        .count();
+    assert_eq!(allowed, 5);
+    assert_eq!(e.totals().len(), 5);
+}
+
 fn tmp(name: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("af-totals-{}-{name}", std::process::id()));
     let _ = std::fs::remove_file(&p);

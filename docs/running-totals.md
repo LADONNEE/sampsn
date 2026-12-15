@@ -46,7 +46,8 @@ Always test `context has totals` first: reads have no totals.
 - An action counts when the caller is told `allow`, including in [shadow mode](shadow-mode.md),
   where every action goes ahead.
 - It is reserved under the same lock as its evaluation, so concurrent calls cannot both slip under
-  a cap.
+  a cap. The lock is per agent and action: one agent's releases are decided one after the other,
+  while other agents, and the same agent's other actions, are decided in parallel.
 - It stops counting when the approval behind it cannot be redeemed, or when the connector reports
   that the system refused the change (`POST /v0/audit/outcome` with `status` `failed`, `error`,
   `rejected_by_system` or `not_applied`; the Python SDK `Guard` does this for you).
