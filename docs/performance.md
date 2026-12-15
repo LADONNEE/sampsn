@@ -14,6 +14,7 @@ with running totals locked per agent and action.
 | Many agents at 10,000 decisions per second: p50 / p99 | 0.75 / 2.49 ms | 0.45 / 3.84 ms |
 | One agent at 2,500 decisions per second: p50 / p99 | 0.66 / 2.11 ms | 0.63 / 3.12 ms |
 | Two replicas side by side (many agents, audit on), combined | 29,611 | |
+| Engine CPU and memory at full load (many agents) | about 4.3 cores, 19 MB | |
 | Errors | 0 | 0 |
 | Audit records vs answers | equal in every log, all verified | |
 
@@ -101,6 +102,20 @@ With 256 connections, latency is queueing: the engine is saturated and requests 
 | Together | 29,611 | |
 
 1.7 times one replica, with two engines and two generators sharing 14 cores.
+
+### Engine CPU and memory
+
+A separate run on the same machine and build: one engine, audit on, `approval-many` at 64
+connections for 20 s (16,311 req/s), with `ps -o rss=,%cpu=` sampled every 2 s:
+
+| | Idle | Under load |
+|---|---:|---:|
+| Memory (resident) | 12 MB | 18-19 MB |
+| CPU | 0 | 418-434% (about 4.3 of 14 cores) |
+
+The rest of the 14 cores went to the load generator and the operating system. Memory grows with
+the running totals (each allowed action of the last 24 hours, per replica, up to
+`PDP_TOTALS_MAX_ENTRIES`); in this run they stayed small (see "does not show").
 
 ### Audit log verification
 
