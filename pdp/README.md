@@ -74,15 +74,18 @@ is counted all the same.
 
 ## Latency
 
-`cargo run --release -p action-firewall-pdp --example latency` (single thread, in process, 6 policies,
-measured on a 4-vCPU cloud VM):
+`cargo run --release -p action-firewall-pdp --example latency` (single thread, in process,
+measured on a 4-vCPU cloud VM when the starter set had 6 policies; it has 26 now, see
+[docs/performance.md](../docs/performance.md) for current numbers):
 
 | Path | p50 | p99 | p99.9 |
 |---|---|---|---|
 | decide (ActionRequest) | 63 us | 131 us | 266 us |
 | map MCP body + decide | 58 us | 114 us | 255 us |
 
-Target is p99 under 1 ms including the network hop. CI prints the numbers on every run.
+Over HTTP, with the audit log on, p99 is under 2 ms at moderate load: see
+[docs/performance.md](../docs/performance.md) (load test, `scripts/loadtest.sh`). CI prints the
+in-process numbers on every run.
 
 ## Not yet (later milestones)
 
