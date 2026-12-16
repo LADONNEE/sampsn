@@ -23,6 +23,9 @@ class Identity:
     model: str | None = None
     on_behalf_of: str | None = None
     roles: list[str] = field(default_factory=list)
+    # Grant from the agent that hired this one (the hire decision's delegation_grant.token);
+    # sent with every request this identity makes.
+    delegation_token: str | None = None
 
     @classmethod
     def from_env(cls) -> "Identity":
@@ -31,6 +34,7 @@ class Identity:
             model=os.environ.get("O2C_AGENT_MODEL") or None,
             on_behalf_of=os.environ.get("O2C_ON_BEHALF_OF") or None,
             roles=[r.strip() for r in os.environ.get("O2C_USER_ROLES", "").split(",") if r.strip()],
+            delegation_token=os.environ.get("AF_DELEGATION_TOKEN") or None,
         )
 
 
@@ -71,6 +75,8 @@ def action_request(
         req["justification"] = justification
     if approval_token:
         req["approval_token"] = approval_token
+    if identity.delegation_token:
+        req["delegation_token"] = identity.delegation_token
     return req
 
 

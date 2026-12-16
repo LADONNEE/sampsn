@@ -131,6 +131,10 @@ fn ok(d: Option<&Decision>) -> CheckResponse {
     if let Some(d) = d {
         b.add_header("x-action-firewall-decision", "allow", None, false);
         b.add_header("x-action-firewall-policy", d.policy_version.clone(), None, false);
+        if let Some(g) = &d.delegation_grant {
+            // For the hired agent's calls (x-delegation-token); the gateway hands it on.
+            b.add_header("x-action-firewall-delegation", g.token.clone(), None, false);
+        }
         if let Some(s) = &d.shadow {
             // Shadow mode: let through, but tell the upstream what enforcement would have done.
             let would_be = match s.would_be {

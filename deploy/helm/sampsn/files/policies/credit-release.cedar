@@ -5,12 +5,14 @@
 //   action    = Action::"<action.name>"
 //   resource  = Resource::"<system>/<type>/<id>"
 //   context   = { verb, action, tool?, system, resource_type, resource_id?,
-//                 amount? (whole units), amount_minor?, currency?, justification?,
+//                 amount? (whole units), amount_minor? (x 100), amount_micro? (x 1,000,000),
+//                 currency?, justification?,
 //                 approved, approver?, approval_group?  (only from a verified approval token)
 //                 agent: {id, model?}, on_behalf_of?: {id, roles, department?},
 //                 attributes: {...}, environment?,
 //                 totals?: {hour_count, day_count, hour_amount, day_amount,     (writes only: what this
-//                           hour_amount_minor, day_amount_minor} }              agent already did with this action
+//                           hour_amount_minor, day_amount_minor,                agent already did with this action
+//                           hour_amount_micro, day_amount_micro} }
 //                                                                               in the last hour / 24 h)
 //
 // A forbid with @approval("group") means "needs approval", not "deny".

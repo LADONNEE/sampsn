@@ -14,6 +14,7 @@ agent and the same action, over what was already allowed before this request:
 | `hour_count`, `day_count` | actions in the last 60 minutes / 24 hours (rolling) |
 | `hour_amount`, `day_amount` | sum of their amounts, whole units, same currency as this request |
 | `hour_amount_minor`, `day_amount_minor` | same, x 100 |
+| `hour_amount_micro`, `day_amount_micro` | same, x 1,000,000 |
 
 The agent is `actor.agent.id` without its `@version` suffix, so a new agent version does not get
 a fresh allowance. Amounts in another currency count in `*_count` but not in `*_amount`.
@@ -41,6 +42,27 @@ when { context has totals && context.totals.hour_count >= 100 };
 
 Always test `context has totals` first: reads have no totals.
 
+### Amounts smaller than a cent
+
+Agents that pay per call spend fractions of a cent: an MCP tool at 0.015 USDC. Write those limits
+in millionths with `amount_micro` and `*_amount_micro`; cents would round 0.015 up to 0.02 and
+add up wrong. At most 0.02 USDC a call and 1 USDC a day:
+
+```cedar
+@id("usdc-per-call-max")
+forbid (principal, action, resource)
+when { context has amount_micro && context has currency && context.currency == "USDC" &&
+       context.amount_micro > 20000 };
+
+@id("usdc-daily-budget")
+forbid (principal, action, resource)
+when { context has amount_micro && context has currency && context.currency == "USDC" &&
+       context has totals && context.totals.day_amount_micro + context.amount_micro > 1000000 };
+```
+
+Amounts are exact to the millionth up to about 9 billion units. Currencies are ISO codes (`EUR`)
+or token symbols (`USDC`); a sum that no longer fits in a 64-bit number makes the cap fire.
+
 ## What counts
 
 - An action counts when the caller is told `allow`, including in [shadow mode](shadow-mode.md),
@@ -53,6 +75,12 @@ Always test `context has totals` first: reads have no totals.
   `rejected_by_system` or `not_applied`; the Python SDK `Guard` does this for you).
 - Entries older than 24 hours drop out. At start the engine rebuilds the last 24 hours from its
   audit log, so a restart does not reset anyone's allowance.
+
+## Delegated actions
+
+An action done by a hired agent in `nested` delegation mode also counts in the totals of every
+agent up its chain, for the same action ([delegation.md](delegation.md)). Releasing it
+releases it everywhere, and a restart restores it everywhere from the audit log.
 
 ## Limits
 

@@ -119,7 +119,43 @@ const USAGE: &str = "usage:
                                        summarise decisions; in shadow mode, what would have
                                        been blocked or sent for approval, by policy/agent/system
   pdp audit-cat <log>                  print a log as is (to copy it out of the container)
-  <log>... is one or more files, or folders of *.jsonl files: one per engine replica";
+  pdp pins [mapping.json]              fetch the upstream MCP server's tools (mapping's upstream,
+                                       default $PDP_MAPPING) and print their pins to review  <log>... is one or more files, or folders of *.jsonl files: one per engine replica";
+
+/// `pdp pins`: the upstream's tools now, with their hashes and how they compare with the pins.
+fn print_pins(m: &McpMapping) -> anyhow::Result<()> {
+    let up = m
+        .upstream
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("the mapping has no \"upstream\""))?;
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let tools = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(crate::pins::list_tools(&crate::pins::http_client()?, up))?;
+    let mut pins = serde_json::Map::new();
+    for t in &tools {
+        let Some(name) = t["name"].as_str() else { continue };
+        let hash = crate::pins::tool_hash(t);
+        let was = match m.pins.get(name) {
+            Some(p) if *p == hash => "unchanged",
+            Some(_) => "CHANGED",
+            None => "new",
+        };
+        let desc: String = t["description"].as_str().unwrap_or("").chars().take(100).collect();
+        eprintln!("{was:>9}  {name}: {desc}");
+        pins.insert(name.to_owned(), serde_json::json!(hash));
+    }
+    for name in m.pins.keys().filter(|k| !pins.contains_key(*k)) {
+        eprintln!("  REMOVED  {name}");
+    }
+    eprintln!("Review each tool (description, inputSchema, _meta) before pasting \"pins\" into the mapping.");
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({ "pins": pins }))?
+    );
+    Ok(())
+}
 
 fn env(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_owned())
@@ -135,6 +171,13 @@ pub fn main(edition: impl Edition) -> anyhow::Result<()> {
     let usage = || format!("{USAGE}{}", edition.usage());
     match args.first().map(String::as_str) {
         None | Some("serve") => serve(edition),
+        Some("pins") => {
+            let path = match args.get(1) {
+                Some(p) => p.clone(),
+                None => std::env::var("PDP_MAPPING").map_err(|_| anyhow::anyhow!("{}", usage()))?,
+            };
+            print_pins(&McpMapping::from_json(&std::fs::read_to_string(&path)?)?)
+        }
         Some("keygen") => {
             let seed = audit::generate_seed()?;
             let key = audit::signing_key_from_b64(&seed)?;
@@ -325,11 +368,26 @@ async fn serve(edition: impl Edition) -> anyhow::Result<()> {
     if let Some(s) = &shared_totals {
         engine = engine.with_shared_totals(s.clone());
     }
-    let engine = Arc::new(engine);
+    if let Some(d) = crate::delegation::Delegation::from_env()? {
+        tracing::info!(
+            mode = d.mode.label(),
+            max_depth = d.max_depth,
+            ttl_secs = d.ttl_secs,
+            "agents may hire agents (delegation grants)"
+        );
+        engine = engine.with_delegation(Arc::new(d));
+    }
     let mapping = Arc::new(match std::env::var("PDP_MAPPING") {
         Ok(path) => McpMapping::from_json(&std::fs::read_to_string(&path)?)?,
         Err(_) => McpMapping::from_json(r#"{"system":"default"}"#)?,
     });
+    let pins = mapping.pins().map(Arc::new);
+    if let Some(p) = &pins {
+        tracing::info!(system = %p.system, pinned = mapping.pins.len(), "MCP tools are checked against their pins");
+        engine = engine.with_pins(p.clone());
+        p.spawn();
+    }
+    let engine = Arc::new(engine);
     let audit = match std::env::var("PDP_AUDIT_LOG") {
         Ok(path) => {
             let key = std::env::var("PDP_AUDIT_KEY")

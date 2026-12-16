@@ -77,6 +77,7 @@ impl Redeemer {
         d.reasons = vec![reason.to_owned()];
         d.errors.push(detail);
         d.obligations.clear();
+        d.delegation_grant = None;
         d
     }
 }

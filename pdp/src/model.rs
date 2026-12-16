@@ -21,6 +21,9 @@ pub struct ActionRequest {
     pub justification: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_token: Option<String>,
+    /// Grant from the agent that hired this one (see `delegation.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<RequestContext>,
 }
@@ -79,6 +82,19 @@ pub struct Amount {
     pub currency: String,
 }
 
+impl Amount {
+    /// Hundredths (cents), rounded.
+    pub fn minor(&self) -> i64 {
+        (self.value * 100.0).round() as i64
+    }
+
+    /// Millionths, rounded: exact for six-decimal currencies such as USDC (0.015 -> 15000).
+    /// The conversion saturates, so an absurd amount meets every cap instead of wrapping.
+    pub fn micro(&self) -> i64 {
+        (self.value * 1_000_000.0).round() as i64
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RequestContext {
@@ -118,6 +134,34 @@ pub struct Decision {
     /// Set in shadow mode (see `shadow.rs`): what enforcement would have answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<ShadowInfo>,
+    /// Set when a valid delegation token was presented: who the agent acted for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegated: Option<Delegated>,
+    /// Set when an allowed action hired another agent: the grant to hand to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation_grant: Option<DelegationGrant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Delegated {
+    /// The agent that started the chain.
+    pub origin: String,
+    /// From the origin to the agent that hired the acting one.
+    pub chain: Vec<String>,
+    /// Request id of the hire that created the grant.
+    pub grant_id: String,
+    /// Agents whose running totals this action also counts in (empty in `own` mode).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counts_for: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DelegationGrant {
+    pub token: String,
+    /// The hired agent, the only one that can use the token.
+    pub to: String,
+    /// Unix seconds.
+    pub expires_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

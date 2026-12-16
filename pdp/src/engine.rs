@@ -37,6 +37,16 @@ pub struct Engine {
     resource_type: EntityTypeName,
     totals: std::sync::Arc<crate::totals::Totals>,
     shared_totals: Option<std::sync::Arc<dyn crate::totals::SharedTotals>>,
+    pins: Option<std::sync::Arc<crate::pins::Pins>>,
+    delegation: Option<std::sync::Arc<crate::delegation::Delegation>>,
+}
+
+/// Who a request is checked as: the acting agent first, then (in `nested` delegation mode) every
+/// agent up its delegation chain. Agents are ids without `@version`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scope {
+    pub agents: Vec<String>,
+    pub delegated: Option<crate::model::Delegated>,
 }
 
 impl Engine {
@@ -96,6 +106,8 @@ impl Engine {
             resource_type: EntityTypeName::from_str("Resource").expect("valid type"),
             totals: std::sync::Arc::new(crate::totals::Totals::new(200_000)),
             shared_totals: None,
+            pins: None,
+            delegation: None,
         })
     }
 
@@ -121,6 +133,117 @@ impl Engine {
         self
     }
 
+    /// Check MCP tools against their pins (see `pins.rs`): adds `context.tool_pin`.
+    pub fn with_pins(mut self, pins: std::sync::Arc<crate::pins::Pins>) -> Self {
+        self.pins = Some(pins);
+        self
+    }
+
+    pub fn pins(&self) -> Option<&crate::pins::Pins> {
+        self.pins.as_deref()
+    }
+
+    /// Accept delegation tokens signed with this key and sign grants for allowed hires.
+    pub fn with_delegation(mut self, d: std::sync::Arc<crate::delegation::Delegation>) -> Self {
+        self.delegation = Some(d);
+        self
+    }
+
+    pub fn delegation(&self) -> Option<&crate::delegation::Delegation> {
+        self.delegation.as_deref()
+    }
+
+    /// Who checks `req` (see [`Scope`]). `Err` is the refusal for a bad or unusable token.
+    pub fn scope(&self, req: &ActionRequest) -> Result<Scope, Box<Decision>> {
+        let acting = crate::delegation::agent_key(&req.actor.agent.id).to_owned();
+        let Some(token) = req.delegation_token.as_deref() else {
+            return Ok(Scope {
+                agents: vec![acting],
+                delegated: None,
+            });
+        };
+        let Some(deleg) = &self.delegation else {
+            return Err(Box::new(self.refuse(
+                req,
+                "delegation-not-configured",
+                "a delegation token was presented but PDP_DELEGATION_KEY is not set".into(),
+            )));
+        };
+        let v = deleg
+            .verify(token, &req.actor.agent.id, crate::totals::now_ms() / 1000)
+            .map_err(|e| Box::new(self.refuse(req, "invalid-delegation-token", e)))?;
+        let delegated = deleg.delegated(&v);
+        let mut agents = vec![acting];
+        for a in &delegated.counts_for {
+            if !agents.contains(a) {
+                agents.push(a.clone());
+            }
+        }
+        Ok(Scope {
+            agents,
+            delegated: Some(delegated),
+        })
+    }
+
+    /// Evaluate as every agent of `scope`, each with its own totals (same order, `None` for
+    /// reads), and keep the strictest answer. An allowed hire gets its grant here.
+    pub fn evaluate_scope(
+        &self,
+        req: &ActionRequest,
+        identity: Option<&VerifiedAgent>,
+        scope: &Scope,
+        totals: Vec<Option<Value>>,
+    ) -> Decision {
+        let delegated = scope.delegated.as_ref();
+        let all: Vec<Decision> = scope
+            .agents
+            .iter()
+            .zip(totals.into_iter().chain(std::iter::repeat(None)))
+            .enumerate()
+            .map(|(i, (agent, t))| {
+                // The acting agent keeps its full id (with @version) as principal, as always.
+                let as_agent = (i > 0).then_some(agent.as_str());
+                self.evaluate_as(req, identity, t, as_agent, delegated)
+            })
+            .collect();
+        let outcome = all
+            .iter()
+            .fold(Outcome::Allow, |o, d| crate::delegation::stricter(o, d.outcome));
+        let mut iter = all.into_iter().filter(|d| d.outcome == outcome);
+        let mut d = iter.next().expect("one decision has the strictest outcome");
+        for other in iter {
+            for r in other.reasons {
+                if !d.reasons.contains(&r) {
+                    d.reasons.push(r);
+                }
+            }
+            d.errors.extend(other.errors);
+            for o in other.obligations {
+                if !d.obligations.contains(&o) {
+                    d.obligations.push(o);
+                }
+            }
+            if d.approval.is_none() {
+                d.approval = other.approval;
+            }
+        }
+        d.delegated = scope.delegated.clone();
+        if d.outcome == Outcome::Allow && crate::delegation::is_hire(req) {
+            if let Some(deleg) = &self.delegation {
+                let chain = delegated.map(|x| x.chain.as_slice()).unwrap_or(&[]);
+                match deleg.grant(req, chain, crate::totals::now_ms() / 1000) {
+                    Ok(g) => d.delegation_grant = Some(g),
+                    Err(reason) => {
+                        d.outcome = Outcome::Deny;
+                        d.reasons = vec![reason.to_owned()];
+                        d.obligations.clear();
+                    }
+                }
+            }
+        }
+        d
+    }
+
     /// Decide with whichever running-totals backend is configured.
     pub async fn decide_async(&self, req: &ActionRequest, identity: Option<&VerifiedAgent>) -> Decision {
         match &self.shared_totals {
@@ -130,14 +253,15 @@ impl Engine {
     }
 
     /// After the final answer: count the write if it goes ahead, drop its reservation if not.
-    pub async fn settle_totals(&self, req: &ActionRequest, went_ahead: bool) {
+    pub async fn settle_totals(&self, req: &ActionRequest, d: &Decision, went_ahead: bool) {
         if !crate::totals::tracked(req) {
             return;
         }
+        let also: &[String] = d.delegated.as_ref().map(|x| x.counts_for.as_slice()).unwrap_or(&[]);
         match &self.shared_totals {
             Some(pg) => {
                 let r = if went_ahead {
-                    pg.ensure(req).await
+                    pg.ensure(req, also).await
                 } else {
                     pg.release(&req.request_id).await
                 };
@@ -145,7 +269,7 @@ impl Engine {
                     tracing::error!(target: "decision", request_id = %req.request_id, error = %e, "running totals not updated");
                 }
             }
-            None if went_ahead => self.totals.ensure(req, crate::totals::now_ms()),
+            None if went_ahead => self.totals.ensure(req, also, crate::totals::now_ms()),
             None => self.totals.release(&req.request_id),
         }
     }
@@ -173,14 +297,15 @@ impl Engine {
         }
     }
 
-    /// Evaluate with a `context.totals` record supplied by the caller (shared backends).
+    /// Evaluate with a `context.totals` record supplied by the caller (shared backends), for a
+    /// request without delegation. Delegated requests go through [`Engine::evaluate_scope`].
     pub fn evaluate_with_totals(
         &self,
         req: &ActionRequest,
         identity: Option<&VerifiedAgent>,
         totals: Value,
     ) -> Decision {
-        self.evaluate(req, identity, Some(totals))
+        self.evaluate_as(req, identity, Some(totals), None, None)
     }
 
     pub fn policy_version(&self) -> &str {
@@ -208,6 +333,8 @@ impl Engine {
             errors: vec![detail],
             approved_by: None,
             shadow: None,
+            delegated: None,
+            delegation_grant: None,
         }
     }
 
@@ -217,24 +344,42 @@ impl Engine {
     /// Writes also see `context.totals` (see `totals.rs`); an allowed write is counted in the
     /// running totals under the same lock, so concurrent calls cannot both slip under a cap.
     pub fn decide_with(&self, req: &ActionRequest, identity: Option<&VerifiedAgent>) -> Decision {
+        let scope = match self.scope(req) {
+            Ok(s) => s,
+            Err(d) => return *d,
+        };
         if !crate::totals::tracked(req) {
-            return self.evaluate(req, identity, None);
+            return self.evaluate_scope(req, identity, &scope, vec![]);
         }
-        let mut guard = self.totals.lock(req, crate::totals::now_ms());
-        let ctx = guard.context(req);
-        let mut d = self.evaluate(req, identity, Some(ctx));
+        let mut guards = self.totals.lock_agents(req, &scope.agents, crate::totals::now_ms());
+        let ctxs = guards.iter().map(|g| Some(g.context(req))).collect();
+        let mut d = self.evaluate_scope(req, identity, &scope, ctxs);
         if d.outcome == Outcome::Allow {
-            if let Err(e) = guard.reserve(req) {
-                d.outcome = Outcome::Deny;
-                d.reasons = vec!["running-totals-full".into()];
-                d.errors.push(e);
-                d.obligations.clear();
+            for g in &mut guards {
+                if let Err(e) = g.reserve(req) {
+                    // Undo the agents already counted: all of the chain or none.
+                    drop(guards);
+                    self.totals.release(&req.request_id);
+                    d.outcome = Outcome::Deny;
+                    d.reasons = vec!["running-totals-full".into()];
+                    d.errors.push(e);
+                    d.obligations.clear();
+                    d.delegation_grant = None;
+                    return d;
+                }
             }
         }
         d
     }
 
-    fn evaluate(&self, req: &ActionRequest, identity: Option<&VerifiedAgent>, totals: Option<Value>) -> Decision {
+    fn evaluate_as(
+        &self,
+        req: &ActionRequest,
+        identity: Option<&VerifiedAgent>,
+        totals: Option<Value>,
+        as_agent: Option<&str>,
+        delegated: Option<&crate::model::Delegated>,
+    ) -> Decision {
         let mut d = Decision {
             spec_version: SPEC_VERSION.to_owned(),
             request_id: req.request_id.clone(),
@@ -246,6 +391,8 @@ impl Engine {
             errors: vec![],
             approved_by: None,
             shadow: None,
+            delegated: None,
+            delegation_grant: None,
         };
 
         let approval = match req.approval_token.as_deref() {
@@ -271,7 +418,7 @@ impl Engine {
             group: a.group.clone(),
         });
 
-        let request = match self.cedar_request(req, approval.as_ref(), identity, totals) {
+        let request = match self.cedar_request(req, approval.as_ref(), identity, totals, as_agent, delegated) {
             Ok(r) => r,
             Err(e) => {
                 d.reasons.push("invalid-request".into());
@@ -329,8 +476,13 @@ impl Engine {
         approval: Option<&VerifiedApproval>,
         identity: Option<&VerifiedAgent>,
         totals: Option<Value>,
+        as_agent: Option<&str>,
+        delegated: Option<&crate::model::Delegated>,
     ) -> Result<Request> {
-        let principal = EntityUid::from_type_name_and_id(self.agent_type.clone(), EntityId::new(&req.actor.agent.id));
+        let principal = EntityUid::from_type_name_and_id(
+            self.agent_type.clone(),
+            EntityId::new(as_agent.unwrap_or(&req.actor.agent.id)),
+        );
         let action = EntityUid::from_type_name_and_id(self.action_type.clone(), EntityId::new(&req.action.name));
         let res_id = format!(
             "{}/{}/{}",
@@ -340,8 +492,16 @@ impl Engine {
         );
         let resource = EntityUid::from_type_name_and_id(self.resource_type.clone(), EntityId::new(res_id));
         let mut ctx = cedar_context_with(req, approval, identity);
+        if let Some(p) = self.pins.as_deref().filter(|p| p.system == req.resource.system) {
+            // Calls to a pinned system name their tool; a call that names none cannot be checked.
+            let tool = req.action.tool.as_deref().unwrap_or("");
+            ctx["tool_pin"] = serde_json::json!(p.status(tool, crate::totals::now_ms()));
+        }
         if let Some(t) = totals {
             ctx["totals"] = t;
+        }
+        if let Some(d) = delegated {
+            ctx["delegation"] = json!({ "origin": d.origin, "chain": d.chain, "depth": d.chain.len() });
         }
         let context = Context::from_json_value(ctx, None).map_err(|e| anyhow::anyhow!("context: {e}"))?;
         Request::new(principal, action, resource, context, None).map_err(|e| anyhow::anyhow!("request: {e}"))
@@ -349,8 +509,8 @@ impl Engine {
 }
 
 /// Build the Cedar `context` record. Cedar has no floats, so:
-/// `amount` = whole units (truncated), `amount_minor` = value x 100 rounded;
-/// non-integer attribute numbers become strings.
+/// `amount` = whole units (truncated), `amount_minor` = value x 100 rounded,
+/// `amount_micro` = value x 1,000,000 rounded; non-integer attribute numbers become strings.
 pub fn cedar_context(req: &ActionRequest, approval: Option<&VerifiedApproval>) -> Value {
     cedar_context_with(req, approval, None)
 }
@@ -373,7 +533,8 @@ pub fn cedar_context_with(
     }
     if let Some(a) = &req.amount {
         c.insert("amount".into(), json!(a.value.trunc() as i64));
-        c.insert("amount_minor".into(), json!((a.value * 100.0).round() as i64));
+        c.insert("amount_minor".into(), json!(a.minor()));
+        c.insert("amount_micro".into(), json!(a.micro()));
         c.insert("currency".into(), json!(a.currency));
     }
     if let Some(j) = req.justification.as_deref().filter(|j| !j.trim().is_empty()) {

@@ -94,6 +94,8 @@ async fn health(State(s): State<AppState>) -> impl IntoResponse {
         "identity": s.identity.as_ref().map(|i| i.describe()),
         "audit_checkpoint": s.audit.as_deref().and_then(|a| a.checkpoint_status()),
         "audit_writes": s.audit.as_deref().and_then(|a| a.write_status()),
+        "tool_pins": s.engine.pins().map(|p| p.health(crate::totals::now_ms())),
+        "delegation": s.engine.delegation().map(|d| json!({"mode": d.mode.label(), "max_depth": d.max_depth})),
     });
     // Still 200: a restart does not free a disk. Monitoring alerts on "degraded" or on the
     // action_firewall.audit.write_failures metric; actions are refused meanwhile.
@@ -173,9 +175,13 @@ pub async fn conclude(
         tracing::warn!(target: "audit", request_id = %d.request_id, "action refused: audit record could not be written");
         answer = audit_unavailable(answer);
     }
+    // A grant only travels with an allow (shadow, redemption or audit may have changed it).
+    if answer.outcome != crate::model::Outcome::Allow {
+        answer.delegation_grant = None;
+    }
     // The action goes ahead exactly when the answer is allow: count it, or drop its reservation.
     engine
-        .settle_totals(req, answer.outcome == crate::model::Outcome::Allow)
+        .settle_totals(req, &answer, answer.outcome == crate::model::Outcome::Allow)
         .await;
     crate::otel::record(req, &d, enforced, started.elapsed().as_secs_f64());
     crate::otel::finish_span(&tracing::Span::current(), req, &d, enforced);
@@ -192,6 +198,7 @@ pub fn audit_unavailable(d: Decision) -> Decision {
         obligations: Vec::new(),
         approved_by: None,
         shadow: None,
+        delegation_grant: None,
         errors: vec!["the audit record could not be written; nothing was executed".to_owned()],
         ..d
     }

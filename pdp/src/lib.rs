@@ -7,6 +7,7 @@
 pub mod approval;
 pub mod audit;
 pub mod checkpoint;
+pub mod delegation;
 pub mod engine;
 pub mod extauthz;
 pub mod http;
@@ -15,6 +16,7 @@ pub mod mapping;
 pub mod model;
 pub mod otel;
 pub mod peer;
+pub mod pins;
 pub mod redeem;
 pub mod report;
 pub mod server;
