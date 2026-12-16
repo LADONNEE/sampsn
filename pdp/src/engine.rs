@@ -577,6 +577,8 @@ pub fn cedar_context_with(
                 Value::Number(n) if n.is_i64() => v.clone(),
                 Value::Number(n) => json!(n.to_string()),
                 Value::String(_) | Value::Bool(_) => v.clone(),
+                // A list of strings is a Cedar set (recipients, attachments); other lists are dropped.
+                Value::Array(items) if items.iter().all(Value::is_string) => v.clone(),
                 _ => return None,
             };
             Some((k.clone(), v))

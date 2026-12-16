@@ -1,0 +1,21 @@
+{
+  "system": "gmail",
+  "tools": {
+    "send_email": {
+      "action": "email.send",
+      "verb": "send",
+      "resource_type": "email",
+      "justification": "/subject",
+      "recipients": { "fields": ["/to", "/cc", "/bcc"], "as_amount": true },
+      "attributes": { "subject": "/subject", "attachments": "/attachments" }
+    },
+    "draft_email": {
+      "action": "email.draft",
+      "verb": "draft",
+      "resource_type": "email",
+      "justification": "/subject",
+      "recipients": { "fields": ["/to", "/cc", "/bcc"] },
+      "attributes": { "subject": "/subject", "attachments": "/attachments" }
+    }
+  }
+}
