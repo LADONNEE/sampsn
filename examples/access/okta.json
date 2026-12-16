@@ -1,0 +1,91 @@
+{
+  "system": "okta",
+  "tools": {
+    "add_user_to_group": {
+      "action": "access.grant", "verb": "grant", "resource_type": "okta_user", "resource_id": "/user_id",
+      "justification": "add Okta user {/user_id} to group {/group_id}",
+      "attributes": { "grantee": "/user_id", "entitlement": "/group_id" }
+    },
+    "remove_user_from_group": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "okta_user", "resource_id": "/user_id",
+      "justification": "remove Okta user {/user_id} from group {/group_id}",
+      "attributes": { "grantee": "/user_id", "entitlement": "/group_id" }
+    },
+    "create_user": {
+      "action": "identity.create", "verb": "create", "resource_type": "okta_user", "resource_id": "/profile/login",
+      "justification": "create Okta user {/profile/login}",
+      "attributes": { "email": "/profile/email", "login": "/profile/login", "activate": "/activate", "profile": "/profile" }
+    },
+    "update_user": {
+      "action": "identity.update", "verb": "update", "resource_type": "okta_user", "resource_id": "/user_id",
+      "justification": "update profile of Okta user {/user_id}",
+      "attributes": { "email": "/profile/email", "login": "/profile/login", "profile": "/profile" }
+    },
+    "deactivate_user": {
+      "action": "identity.delete", "verb": "deactivate", "resource_type": "okta_user", "resource_id": "/user_id",
+      "justification": "deactivate Okta user {/user_id}"
+    },
+    "delete_deactivated_user": {
+      "action": "identity.delete", "verb": "delete", "resource_type": "okta_user", "resource_id": "/user_id",
+      "justification": "delete Okta user {/user_id}"
+    },
+    "create_group": {
+      "action": "identity.create", "verb": "create", "resource_type": "okta_group", "resource_id": "/profile/name",
+      "justification": "create Okta group {/profile/name}",
+      "attributes": { "profile": "/profile" }
+    },
+    "update_group": {
+      "action": "identity.update", "verb": "update", "resource_type": "okta_group", "resource_id": "/group_id",
+      "justification": "update profile of Okta group {/group_id}",
+      "attributes": { "profile": "/profile" }
+    },
+    "delete_group": {
+      "action": "identity.delete", "verb": "delete", "resource_type": "okta_group", "resource_id": "/group_id",
+      "justification": "delete Okta group {/group_id}"
+    },
+    "export_users_csv": {
+      "action": "identity.export", "verb": "export", "resource_type": "okta_user",
+      "justification": "export Okta users to {/output_path}",
+      "attributes": { "output_path": "/output_path", "search": "/search", "filter": "/filter" }
+    },
+    "create_application": {
+      "action": "app.change", "verb": "create", "resource_type": "okta_app", "resource_id": "/app_config/label",
+      "justification": "create Okta application {/app_config/label}",
+      "attributes": { "app_config": "/app_config", "activate": "/activate" }
+    },
+    "install_oin_app": {
+      "action": "app.change", "verb": "create", "resource_type": "okta_app", "resource_id": "/label",
+      "justification": "install Okta catalog app {/name} as {/label}",
+      "attributes": { "name": "/name", "sign_on_mode": "/sign_on_mode", "settings": "/settings", "activate": "/activate" }
+    },
+    "update_application": {
+      "action": "app.change", "verb": "update", "resource_type": "okta_app", "resource_id": "/app_id",
+      "justification": "update Okta application {/app_id}",
+      "attributes": { "app_config": "/app_config" }
+    },
+    "activate_application": {
+      "action": "app.change", "verb": "activate", "resource_type": "okta_app", "resource_id": "/app_id",
+      "justification": "activate Okta application {/app_id}"
+    },
+    "deactivate_application": {
+      "action": "app.change", "verb": "deactivate", "resource_type": "okta_app", "resource_id": "/app_id",
+      "justification": "deactivate Okta application {/app_id}"
+    },
+    "delete_application": {
+      "action": "app.change", "verb": "delete", "resource_type": "okta_app", "resource_id": "/app_id",
+      "justification": "delete Okta application {/app_id}"
+    },
+    "list_users": { "action": "access.read", "verb": "read", "resource_type": "okta_user" },
+    "get_user": { "action": "access.read", "verb": "read", "resource_type": "okta_user", "resource_id": "/user_id" },
+    "get_user_profile_attributes": { "action": "access.read", "verb": "read", "resource_type": "okta_user" },
+    "list_user_groups": { "action": "access.read", "verb": "read", "resource_type": "okta_user", "resource_id": "/user_id" },
+    "list_groups": { "action": "access.read", "verb": "read", "resource_type": "okta_group" },
+    "get_group": { "action": "access.read", "verb": "read", "resource_type": "okta_group", "resource_id": "/group_id" },
+    "list_group_users": { "action": "access.read", "verb": "read", "resource_type": "okta_group", "resource_id": "/group_id" },
+    "list_group_apps": { "action": "access.read", "verb": "read", "resource_type": "okta_group", "resource_id": "/group_id" },
+    "list_applications": { "action": "access.read", "verb": "read", "resource_type": "okta_app" },
+    "get_application": { "action": "access.read", "verb": "read", "resource_type": "okta_app", "resource_id": "/app_id" },
+    "list_catalog_apps": { "action": "access.read", "verb": "read", "resource_type": "okta_app" },
+    "get_catalog_app": { "action": "access.read", "verb": "read", "resource_type": "okta_app", "resource_id": "/app_name" }
+  }
+}

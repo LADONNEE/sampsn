@@ -1,0 +1,108 @@
+{
+  "system": "aws-iam",
+  "tools": {
+    "add_user_to_group": {
+      "action": "access.grant", "verb": "grant", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "add IAM user {/user_name} to group {/group_name}",
+      "attributes": { "grantee": "/user_name", "entitlement": "/group_name" }
+    },
+    "attach_user_policy": {
+      "action": "access.grant", "verb": "grant", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "attach {/policy_arn} to IAM user {/user_name}",
+      "attributes": { "grantee": "/user_name", "entitlement": "/policy_arn" }
+    },
+    "attach_group_policy": {
+      "action": "access.grant", "verb": "grant", "resource_type": "iam_group", "resource_id": "/group_name",
+      "justification": "attach {/policy_arn} to IAM group {/group_name}",
+      "attributes": { "grantee": "/group_name", "entitlement": "/policy_arn" }
+    },
+    "put_user_policy": {
+      "action": "access.policy_write", "verb": "grant", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "inline policy {/policy_name} on IAM user {/user_name}",
+      "attributes": { "grantee": "/user_name", "policy_name": "/policy_name", "policy_document": "/policy_document" }
+    },
+    "put_role_policy": {
+      "action": "access.policy_write", "verb": "grant", "resource_type": "iam_role", "resource_id": "/role_name",
+      "justification": "inline policy {/policy_name} on IAM role {/role_name}",
+      "attributes": { "grantee": "/role_name", "policy_name": "/policy_name", "policy_document": "/policy_document" }
+    },
+    "create_role": {
+      "action": "access.role_create", "verb": "create", "resource_type": "iam_role", "resource_id": "/role_name",
+      "justification": "create IAM role {/role_name}",
+      "attributes": {
+        "trust_policy": "/assume_role_policy_document", "permissions_boundary": "/permissions_boundary",
+        "max_session_duration": "/max_session_duration"
+      }
+    },
+    "create_access_key": {
+      "action": "credential.create", "verb": "create", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "create an access key for IAM user {/user_name}",
+      "attributes": { "grantee": "/user_name" }
+    },
+    "create_user": {
+      "action": "identity.create", "verb": "create", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "create IAM user {/user_name}",
+      "attributes": { "permissions_boundary": "/permissions_boundary" }
+    },
+    "create_group": {
+      "action": "identity.create", "verb": "create", "resource_type": "iam_group", "resource_id": "/group_name",
+      "justification": "create IAM group {/group_name}"
+    },
+    "remove_user_from_group": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "remove IAM user {/user_name} from group {/group_name}",
+      "attributes": { "grantee": "/user_name", "entitlement": "/group_name" }
+    },
+    "detach_user_policy": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "detach {/policy_arn} from IAM user {/user_name}",
+      "attributes": { "grantee": "/user_name", "entitlement": "/policy_arn" }
+    },
+    "detach_group_policy": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "iam_group", "resource_id": "/group_name",
+      "justification": "detach {/policy_arn} from IAM group {/group_name}",
+      "attributes": { "grantee": "/group_name", "entitlement": "/policy_arn" }
+    },
+    "delete_user_policy": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "delete inline policy {/policy_name} of IAM user {/user_name}",
+      "attributes": { "grantee": "/user_name", "policy_name": "/policy_name" }
+    },
+    "delete_role_policy": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "iam_role", "resource_id": "/role_name",
+      "justification": "delete inline policy {/policy_name} of IAM role {/role_name}",
+      "attributes": { "grantee": "/role_name", "policy_name": "/policy_name" }
+    },
+    "delete_access_key": {
+      "action": "access.revoke", "verb": "revoke", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "delete access key {/access_key_id} of IAM user {/user_name}",
+      "attributes": { "grantee": "/user_name", "access_key_id": "/access_key_id" }
+    },
+    "delete_user": {
+      "action": "identity.delete", "verb": "delete", "resource_type": "iam_user", "resource_id": "/user_name",
+      "justification": "delete IAM user {/user_name}",
+      "attributes": { "force": "/force" }
+    },
+    "delete_group": {
+      "action": "identity.delete", "verb": "delete", "resource_type": "iam_group", "resource_id": "/group_name",
+      "justification": "delete IAM group {/group_name}",
+      "attributes": { "force": "/force" }
+    },
+    "list_users": { "action": "access.read", "verb": "read", "resource_type": "iam_user" },
+    "get_user": { "action": "access.read", "verb": "read", "resource_type": "iam_user", "resource_id": "/user_name" },
+    "list_roles": { "action": "access.read", "verb": "read", "resource_type": "iam_role" },
+    "list_groups": { "action": "access.read", "verb": "read", "resource_type": "iam_group" },
+    "get_group": { "action": "access.read", "verb": "read", "resource_type": "iam_group", "resource_id": "/group_name" },
+    "list_policies": { "action": "access.read", "verb": "read", "resource_type": "iam_policy" },
+    "get_managed_policy_document": {
+      "action": "access.read", "verb": "read", "resource_type": "iam_policy", "resource_id": "/policy_arn"
+    },
+    "get_user_policy": { "action": "access.read", "verb": "read", "resource_type": "iam_user", "resource_id": "/user_name" },
+    "get_role_policy": { "action": "access.read", "verb": "read", "resource_type": "iam_role", "resource_id": "/role_name" },
+    "list_user_policies": { "action": "access.read", "verb": "read", "resource_type": "iam_user", "resource_id": "/user_name" },
+    "list_role_policies": { "action": "access.read", "verb": "read", "resource_type": "iam_role", "resource_id": "/role_name" },
+    "simulate_principal_policy": {
+      "action": "access.read", "verb": "read", "resource_type": "iam_policy", "resource_id": "/policy_source_arn"
+    }
+  }
+}

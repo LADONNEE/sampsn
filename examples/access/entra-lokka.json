@@ -1,0 +1,14 @@
+{
+  "system": "microsoft-graph",
+  "tools": {
+    "Lokka-Microsoft": {
+      "action": "graph.request", "verb": "call", "resource_type": "graph_path", "resource_id": "/path",
+      "justification": "{/method} {/path}",
+      "attributes": {
+        "method": "/method", "path": "/path", "api_type": "/apiType", "graph_api_version": "/graphApiVersion",
+        "subscription_id": "/subscriptionId", "query": "/queryParams", "body": "/body"
+      }
+    },
+    "get-auth-status": { "action": "access.read", "verb": "read", "resource_type": "auth" }
+  }
+}
