@@ -6,7 +6,7 @@ Stateless Rust service. Loads every `*.cedar` file from `PDP_POLICY_DIR`, evalua
 | Env var | Default | |
 |---|---|---|
 | `PDP_POLICY_DIR` | `policies/starter` | Cedar policies |
-| `PDP_MAPPING` | none | MCP tool mapping (see `examples/agentgateway/mapping.json`; email and chat: `examples/outbound/`, [docs/outbound-messages.md](../docs/outbound-messages.md); access and IAM: `examples/access/`, [docs/access-iam.md](../docs/access-iam.md)) |
+| `PDP_MAPPING` | none | MCP tool mapping (see `examples/agentgateway/mapping.json`; email and chat: `examples/outbound/`, [docs/outbound-messages.md](../docs/outbound-messages.md); access and IAM: `examples/access/`, [docs/access-iam.md](../docs/access-iam.md); cloud spend: `examples/cloud/`, [docs/cloud-spend.md](../docs/cloud-spend.md)) |
 | `PDP_HTTP_ADDR` | `0.0.0.0:8181` | `POST /v0/decide`, `POST /v0/mcp/check`, `GET /healthz` |
 | `PDP_GRPC_ADDR` | `0.0.0.0:9000` | Envoy `ext_authz` v3 (agentgateway, Envoy, Istio) |
 | `PDP_APPROVAL_PUBKEYS` | none | trusted approval signing keys (base64url, comma-separated) |

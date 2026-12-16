@@ -1,0 +1,27 @@
+{
+  "system": "gcp",
+  "tools": {
+    "run_gcloud_command": {
+      "action": "cloud.command", "verb": "call", "resource_type": "gcloud",
+      "justification": "gcloud {/args}",
+      "command": {
+        "field": "/args",
+        "program": "gcloud",
+        "flags": { "region": ["--region"], "zone": ["--zone"], "project": ["--project"] },
+        "priced": {
+          "compute instances create": { "size": ["--machine-type"], "count_from_targets": true },
+          "compute instances bulk create": { "size": ["--machine-type"], "count": ["--count"] },
+          "compute instances set-machine-type": { "size": ["--machine-type"] },
+          "container clusters create": {
+            "size": ["--machine-type"], "count": ["--num-nodes", "--max-nodes"], "count_default": 3, "per_zone": true
+          },
+          "container node-pools create": {
+            "size": ["--machine-type"], "count": ["--num-nodes", "--max-nodes"], "count_default": 3, "per_zone": true
+          }
+        },
+        "prices_per_hour": {},
+        "price_currency": "USD"
+      }
+    }
+  }
+}
