@@ -30,7 +30,7 @@ spec/          ActionRequest + Decision schemas (JSON Schema, protobuf), version
 policies/      Starter Cedar packs: amount limits, four-eyes, SoD, reason required   <- M0 sample
 pdp/           Rust decision service: ext_authz, HTTP, Cedar, approval tokens, audit  <- M1, M3 (done)
 sdk/           Connector SDK (Python: Guard, engine + approvals clients)              <- M4 (done)
-connectors/    sap-o2c (M2), salesforce (M4), bunny (CDN deploys)                     <- done
+connectors/    sap-o2c (M2), salesforce (M4), bunny (CDN deploys), x402-relay         <- done
 approvals/     TypeScript approvals service: queue, four-eyes, webhooks, inbox  <- M3 (done)
 deploy/        Helm chart, Docker Compose
 examples/      agentgateway config + MCP mapping (M1); o2c-demo with Claude agent (M2)
@@ -55,7 +55,7 @@ curl -s localhost:8181/v0/decide -H 'content-type: application/json' -d @spec/ex
 
 The answer is `require_approval` by `credit-management`. Details: [pdp/README.md](pdp/README.md).
 
-Install: [docs/install.md](docs/install.md). Approvals (single use, company sign-in): [docs/approvals.md](docs/approvals.md). Shadow mode for pilots (record, don't block): [docs/shadow-mode.md](docs/shadow-mode.md). Per-agent daily and hourly caps: [docs/running-totals.md](docs/running-totals.md). Email and chat that leave the company (outside domains, big sends, hourly caps): [docs/outbound-messages.md](docs/outbound-messages.md). Refuse MCP tools that changed since review (description, schema, price): [docs/tool-pinning.md](docs/tool-pinning.md). Agents hiring agents (allow-lists, a parent's budget covering its delegates): [docs/delegation.md](docs/delegation.md). High availability with Postgres: [docs/enterprise.md](docs/enterprise.md). Traces and metrics (OpenTelemetry): [docs/observability.md](docs/observability.md). Real-cloud test plan (KMS, Postgres): [docs/enterprise.md](docs/enterprise.md).
+Install: [docs/install.md](docs/install.md). Approvals (single use, company sign-in): [docs/approvals.md](docs/approvals.md). Shadow mode for pilots (record, don't block): [docs/shadow-mode.md](docs/shadow-mode.md). Per-agent daily and hourly caps: [docs/running-totals.md](docs/running-totals.md). Email and chat that leave the company (outside domains, big sends, hourly caps): [docs/outbound-messages.md](docs/outbound-messages.md). Refuse MCP tools that changed since review (description, schema, price): [docs/tool-pinning.md](docs/tool-pinning.md). Agents hiring agents (allow-lists, a parent's budget covering its delegates): [docs/delegation.md](docs/delegation.md). Agent payments with x402 (the relay holds the wallet; payee lists, per-call and daily limits, approval above a threshold): [docs/x402-relay.md](docs/x402-relay.md). High availability with Postgres: [docs/enterprise.md](docs/enterprise.md). Traces and metrics (OpenTelemetry): [docs/observability.md](docs/observability.md). Real-cloud test plan (KMS, Postgres): [docs/enterprise.md](docs/enterprise.md).
 
 Full design: [docs/architecture.md](docs/architecture.md).
 

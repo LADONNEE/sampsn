@@ -1,0 +1,21 @@
+[project]
+name = "x402-relay"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "x402 payment relay: holds the wallet and pays a quote only after the SAMPSN decision engine allows it"
+requires-python = ">=3.11"
+dependencies = ["action-firewall-sdk", "eth-account>=0.13,<1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+x402-relay = "x402_relay.relay:main"
+x402-fake-server = "x402_relay.fake_server:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["x402_relay*"]

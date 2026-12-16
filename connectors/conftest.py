@@ -49,9 +49,10 @@ def _wait_port(port: int) -> None:
     raise RuntimeError(f"port {port} never opened")
 
 
-@pytest.fixture(scope="session")
-def stack(tmp_path_factory):
-    """Engine with approval keys and a signed audit log, plus the approvals service (needs node >= 22.18)."""
+def start_stack(tmp: pathlib.Path, policy_dir: pathlib.Path | None = None):
+    """Start the engine (with approval keys and a signed audit log) and the approvals service.
+
+    Returns (info, processes). Skips the test when the PDP binary or node is missing."""
     import json
     import shutil
     import urllib.request
@@ -59,7 +60,6 @@ def stack(tmp_path_factory):
     binary = os.environ.get("PDP_BIN") or str(REPO / "target/debug/pdp")
     if not pathlib.Path(binary).exists() or not shutil.which("node"):
         pytest.skip("needs the PDP binary and node")
-    tmp = tmp_path_factory.mktemp("stack")
     keys = dict(line.split(":", 1) for line in subprocess.check_output([binary, "keygen"], text=True).splitlines())
     approval_seed = subprocess.check_output([binary, "keygen"], text=True).splitlines()[0].split(":", 1)[1].strip()
 
@@ -67,7 +67,8 @@ def stack(tmp_path_factory):
     approvers = {"tok-credit": {"id": "u-3001", "groups": ["credit-management"]},
                  "tok-self": {"id": "u-1007", "groups": ["credit-management"]},
                  "tok-sales-mgr": {"id": "u-4001", "groups": ["sales-management"]},
-                 "tok-domain-owner": {"id": "u-5001", "groups": ["domain-owner", "site-owner"]}}
+                 "tok-domain-owner": {"id": "u-5001", "groups": ["domain-owner", "site-owner"]},
+                 "tok-finance": {"id": "u-6001", "groups": ["finance"]}}
     a_env = {**os.environ, "APPROVALS_PORT": str(a_port), "APPROVAL_SIGNING_SEED": approval_seed,
              "APPROVERS": json.dumps(approvers), "APPROVALS_REDEEM_TOKEN": "test-redeem"}
     approvals = subprocess.Popen(["node", str(REPO / "approvals/src/main.ts")], env=a_env, stdout=subprocess.DEVNULL)
@@ -77,14 +78,26 @@ def stack(tmp_path_factory):
 
     http, grpc = _free_port(), _free_port()
     log = tmp / "audit.jsonl"
-    p_env = {**os.environ, "PDP_POLICY_DIR": str(REPO / "policies/starter"), "PDP_HTTP_ADDR": f"127.0.0.1:{http}",
+    p_env = {**os.environ, "PDP_POLICY_DIR": str(policy_dir or REPO / "policies/starter"), "PDP_HTTP_ADDR": f"127.0.0.1:{http}",
              "PDP_GRPC_ADDR": f"127.0.0.1:{grpc}", "RUST_LOG": "warn", "PDP_APPROVAL_PUBKEYS": approval_pub,
              "PDP_AUDIT_LOG": str(log), "PDP_AUDIT_KEY": keys["seed (keep secret)"].strip(),
              "PDP_APPROVALS_URL": a_url, "PDP_APPROVALS_REDEEM_TOKEN": "test-redeem"}
     pdp = subprocess.Popen([binary], env=p_env)
     _wait_port(http)
-    yield {"pdp": f"http://127.0.0.1:{http}", "approvals": a_url, "audit_log": log, "binary": binary,
-           "audit_pub": keys["public key"].strip()}
-    for p in (pdp, approvals):
+    info = {"pdp": f"http://127.0.0.1:{http}", "approvals": a_url, "audit_log": log, "binary": binary,
+            "audit_pub": keys["public key"].strip()}
+    return info, (pdp, approvals)
+
+
+def stop_stack(processes) -> None:
+    for p in processes:
         p.terminate()
         p.wait(timeout=5)
+
+
+@pytest.fixture(scope="session")
+def stack(tmp_path_factory):
+    """Engine with approval keys and a signed audit log, plus the approvals service (needs node >= 22.18)."""
+    info, processes = start_stack(tmp_path_factory.mktemp("stack"))
+    yield info
+    stop_stack(processes)

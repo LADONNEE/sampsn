@@ -29,7 +29,7 @@ push again.
 2. Run the checks for the parts you touched:
    - Rust: `cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test --all`
    - Approvals: `cd approvals && npm ci && npm run typecheck && npm test`
-   - Connectors and SDK: `pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce -e connectors/bunny && pytest -q connectors`
+   - Connectors and SDK: `pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce -e connectors/bunny -e connectors/x402-relay && pytest -q connectors`
 3. Add a test for every fix or feature. Decisions are security-relevant: say in the pull request
    how a change could let an action through that should be denied, and why it does not.
 4. Describe the change in plain words; link the issue.
