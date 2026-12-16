@@ -22,6 +22,6 @@ connectors (`sdk/`, `connectors/`), signed hash-chained audit log, Helm and Comp
 - Checks before a pull request (see CONTRIBUTING.md):
   - Rust: `cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test --all`
   - Approvals: `cd approvals && npm ci && npm run typecheck && npm test`
-  - Connectors: `pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce -e connectors/bunny && pytest -q connectors`
+  - Connectors: `pip install -e sdk/connector-py -e "connectors/sap-o2c[dev]" -e connectors/salesforce -e connectors/bunny -e connectors/x402-relay && pytest -q connectors`
   - Demos: `examples/o2c-demo/run.sh --all`, `examples/cdn-deploy/run.sh`
 - Never commit keys, tokens or passwords.
