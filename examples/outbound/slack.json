@@ -1,0 +1,29 @@
+{
+  "system": "slack",
+  "tools": {
+    "slack_post_message": {
+      "action": "chat.post",
+      "verb": "send",
+      "resource_type": "channel",
+      "resource_id": "/channel_id",
+      "justification": "/text",
+      "attributes": { "channel": "/channel_id" }
+    },
+    "slack_reply_to_thread": {
+      "action": "chat.post",
+      "verb": "send",
+      "resource_type": "channel",
+      "resource_id": "/channel_id",
+      "justification": "/text",
+      "attributes": { "channel": "/channel_id", "thread": "/thread_ts" }
+    },
+    "conversations_add_message": {
+      "action": "chat.post",
+      "verb": "send",
+      "resource_type": "channel",
+      "resource_id": "/channel_id",
+      "justification": "/payload",
+      "attributes": { "channel": "/channel_id", "thread": "/thread_ts" }
+    }
+  }
+}

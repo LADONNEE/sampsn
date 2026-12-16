@@ -68,8 +68,13 @@
     },
     "attributes": {
       "type": "object",
-      "description": "Connector-supplied business context, e.g. company_code, customer_risk_class.",
-      "additionalProperties": { "type": ["string", "number", "boolean"] }
+      "description": "Connector-supplied business context, e.g. company_code, customer_risk_class. A list of strings (recipients, attachments) reaches policies as a set.",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": ["string", "number", "boolean"] },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      }
     },
     "justification": { "type": "string", "description": "Reason supplied by the agent." },
     "approval_token": { "type": "string", "description": "Signed token from a prior require_approval decision." },

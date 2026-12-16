@@ -16,6 +16,21 @@
 //! }
 //! ```
 //! Values starting with `/` are JSON pointers into the tool arguments.
+//!
+//! For tools that send messages, `recipients` names where the addresses are. The mapping then
+//! adds `attributes.recipients` (unique addresses, lower case), `attributes.recipient_domains`
+//! and `attributes.recipient_count`; with `"as_amount": true` the count is also the action's
+//! amount in the unit `RECIPIENTS`, so running totals add up recipients per hour and day:
+//!
+//! ```json
+//! "send_email": { "action": "email.send", "verb": "send", "resource_type": "email",
+//!                 "recipients": { "fields": ["/to", "/cc", "/bcc"], "as_amount": true },
+//!                 "attributes": { "attachments": "/attachments" } }
+//! ```
+//! A field may hold one address, a list separated by commas or semicolons (`"Doe, John"
+//! <j@x.com>` is one address), an array of those, or an array of objects with `email` or
+//! `address`. Something that is not an address still counts, with the domain `""`, so a rule
+//! that lists allowed domains refuses it.
 
 use crate::model::{Action, ActionRequest, Actor, Agent, Amount, Principal, Resource, SPEC_VERSION};
 use serde::Deserialize;
@@ -71,7 +86,23 @@ pub struct ToolMapping {
     pub justification: Option<String>,
     #[serde(default)]
     pub attributes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub recipients: Option<Recipients>,
 }
+
+/// Where a message tool's recipients are (see the module docs).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipients {
+    /// JSON pointers into the tool arguments, e.g. `["/to", "/cc", "/bcc"]`.
+    pub fields: Vec<String>,
+    /// Use the recipient count as the amount (unit `RECIPIENTS`) for running totals.
+    #[serde(default)]
+    pub as_amount: bool,
+}
+
+/// Unit of the amount when `recipients.as_amount` is set.
+pub const RECIPIENTS_UNIT: &str = "RECIPIENTS";
 
 fn default_verb() -> String {
     "execute".into()
@@ -101,6 +132,25 @@ impl McpMapping {
                 hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
                 "pin for {tool} is not sha256:<64 hex digits>"
             );
+        }
+        for (name, t) in &m.tools {
+            if let Some(r) = &t.recipients {
+                anyhow::ensure!(!r.fields.is_empty(), "tool {name}: recipients.fields is empty");
+                anyhow::ensure!(
+                    r.fields.iter().all(|f| f.starts_with('/')),
+                    "tool {name}: recipients.fields must be JSON pointers starting with /"
+                );
+                anyhow::ensure!(
+                    !(r.as_amount && t.amount.is_some()),
+                    "tool {name}: recipients.as_amount and amount cannot both be set"
+                );
+                for k in ["recipients", "recipient_domains", "recipient_count"] {
+                    anyhow::ensure!(
+                        !t.attributes.contains_key(k),
+                        "tool {name}: attribute {k} is set by recipients"
+                    );
+                }
+            }
         }
         if let Some(u) = &m.upstream {
             anyhow::ensure!(
@@ -186,11 +236,30 @@ impl McpMapping {
                             })
                             .unwrap_or_else(|| "XXX".into()),
                     });
-                let attributes = m
+                let mut attributes: BTreeMap<String, Value> = m
                     .attributes
                     .iter()
                     .filter_map(|(k, p)| args.pointer(p).map(|v| (k.clone(), v.clone())))
                     .collect();
+                let mut amount = amount;
+                if let Some(r) = &m.recipients {
+                    let mut all = std::collections::BTreeSet::new();
+                    for f in &r.fields {
+                        if let Some(v) = args.pointer(f) {
+                            collect_addresses(v, &mut all);
+                        }
+                    }
+                    let domains: std::collections::BTreeSet<&str> = all.iter().map(|a| domain_of(a)).collect();
+                    attributes.insert("recipient_count".into(), Value::from(all.len()));
+                    attributes.insert("recipient_domains".into(), serde_json::json!(domains));
+                    if r.as_amount {
+                        amount = Some(Amount {
+                            value: all.len() as f64,
+                            currency: RECIPIENTS_UNIT.into(),
+                        });
+                    }
+                    attributes.insert("recipients".into(), serde_json::json!(all));
+                }
                 (
                     Action {
                         verb: m.verb.clone(),
@@ -242,6 +311,80 @@ impl McpMapping {
             delegation_token: headers.get("x-delegation-token").cloned(),
             context: None,
         }))
+    }
+}
+
+/// Add every address in `v` (see the module docs), lower case.
+fn collect_addresses(v: &Value, out: &mut std::collections::BTreeSet<String>) {
+    match v {
+        Value::String(s) => {
+            for a in split_addresses(s) {
+                out.insert(a);
+            }
+        }
+        Value::Array(items) => {
+            for i in items {
+                collect_addresses(i, out);
+            }
+        }
+        Value::Object(o) => {
+            if let Some(a) = o.get("email").or_else(|| o.get("address")) {
+                collect_addresses(a, out);
+            } else {
+                // An object we cannot read is still a recipient: counted, domain "".
+                out.insert(v.to_string().to_lowercase());
+            }
+        }
+        Value::Null => {}
+        other => {
+            out.insert(other.to_string().to_lowercase());
+        }
+    }
+}
+
+/// `a@x.com, "Doe, John" <j@y.com>; b@z.com` -> the three addresses. Commas and semicolons
+/// inside quotes or angle brackets do not split; an address in `<...>` wins over its name.
+pub fn split_addresses(s: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let (mut cur, mut quoted, mut angle) = (String::new(), false, false);
+    for c in s.chars() {
+        match c {
+            '"' if !angle => quoted = !quoted,
+            '<' if !quoted => angle = true,
+            '>' if !quoted => angle = false,
+            ',' | ';' | '\n' if !quoted && !angle => {
+                parts.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    parts.push(cur);
+    parts
+        .into_iter()
+        .filter_map(|p| {
+            let p = p.trim();
+            if p.is_empty() {
+                return None;
+            }
+            let addr = match (p.rfind('<'), p.rfind('>')) {
+                (Some(a), Some(b)) if a < b => &p[a + 1..b],
+                _ => p,
+            };
+            let addr = addr.trim().trim_start_matches("mailto:").trim();
+            (!addr.is_empty()).then(|| addr.to_lowercase())
+        })
+        .collect()
+}
+
+/// The domain of an address (after the last `@`, without a trailing dot), or `""`.
+pub fn domain_of(addr: &str) -> &str {
+    match addr.rsplit_once('@') {
+        Some((local, d)) if !local.is_empty() && !d.is_empty() && !d.contains(char::is_whitespace) => {
+            d.trim_end_matches('.')
+        }
+        _ => "",
     }
 }
 
