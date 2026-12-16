@@ -133,6 +133,59 @@
           }
         }
       }
+    },
+    "delegated": {
+      "type": "object",
+      "required": [
+        "origin",
+        "chain",
+        "grant_id"
+      ],
+      "additionalProperties": false,
+      "description": "Present when a valid delegation token was presented: who the acting agent worked for.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "chain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "grant_id": {
+          "type": "string"
+        },
+        "counts_for": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Agents whose running totals this action also counts in (nested mode)."
+        }
+      }
+    },
+    "delegation_grant": {
+      "type": "object",
+      "required": [
+        "token",
+        "to",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "description": "Present when an allowed action hired another agent: the token to hand to it.",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "integer",
+          "description": "Unix seconds."
+        }
+      }
     }
   },
   "if": {

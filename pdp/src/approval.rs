@@ -37,7 +37,15 @@ pub fn fingerprint(req: &ActionRequest) -> String {
     let amount = req
         .amount
         .as_ref()
-        .map(|a| format!("{}{}", (a.value * 100.0).round() as i64, a.currency))
+        .map(|a| {
+            // Whole cents keep the format they always had, so pending approvals stay valid; a
+            // finer amount (0.015 USDC) is bound to the micro-unit so 0.015 and 0.02 differ.
+            if a.micro() % 10_000 == 0 {
+                format!("{}{}", a.minor(), a.currency)
+            } else {
+                format!("{}u{}", a.micro(), a.currency)
+            }
+        })
         .unwrap_or_default();
     let canonical = [
         req.actor.agent.id.as_str(),

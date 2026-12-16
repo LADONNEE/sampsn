@@ -23,6 +23,7 @@ message ActionRequest {
   string justification = 8;
   string approval_token = 9;
   Context context = 10;
+  string delegation_token = 11;
 }
 
 enum Outcome { OUTCOME_UNSPECIFIED = 0; ALLOW = 1; DENY = 2; REQUIRE_APPROVAL = 3; }

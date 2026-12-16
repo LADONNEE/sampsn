@@ -54,6 +54,16 @@ spec:
             {{- include "af.dbEnv" (dict "root" . "prefix" "PDP") | nindent 12 }}
             {{- include "af.otelEnv" (dict "root" . "service" .Values.otel.serviceName) | nindent 12 }}
             - { name: PDP_TOTALS_MAX_ENTRIES, value: {{ .Values.pdp.totals.maxEntries | int64 | toString | quote }} }
+            {{- with .Values.pdp.delegation }}
+            {{- if .enabled }}
+            {{- if not (has .mode (list "nested" "own")) }}{{ fail "pdp.delegation.mode: nested or own" }}{{ end }}
+            - name: PDP_DELEGATION_KEY
+              valueFrom: { secretKeyRef: { name: {{ include "af.secretName" $ }}, key: delegation-signing-seed } }
+            - { name: PDP_DELEGATION_MODE, value: {{ .mode | quote }} }
+            - { name: PDP_DELEGATION_MAX_DEPTH, value: {{ .maxDepth | int64 | toString | quote }} }
+            - { name: PDP_DELEGATION_TTL_SECS, value: {{ .ttlSecs | int64 | toString | quote }} }
+            {{- end }}
+            {{- end }}
             {{- with .Values.pdp.shadowSystems }}
             - { name: PDP_SHADOW_SYSTEMS, value: {{ join "," . | quote }} }
             {{- end }}
@@ -85,6 +95,11 @@ spec:
             {{- end }}
             {{- if .Values.pdp.mapping }}
             - { name: PDP_MAPPING, value: /etc/action-firewall/mapping/mapping.json }
+            {{- end }}
+            {{- with .Values.pdp.upstreamTokenSecret.name }}
+            {{- $env := (($.Values.pdp.mapping).upstream).token_env | required "pdp.upstreamTokenSecret needs pdp.mapping.upstream.token_env" }}
+            - name: {{ $env }}
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: {{ $.Values.pdp.upstreamTokenSecret.key }} } }
             {{- end }}
             {{- with .Values.pdp.spiffe }}
             {{- if .enabled }}

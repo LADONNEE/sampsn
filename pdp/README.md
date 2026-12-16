@@ -20,6 +20,8 @@ Stateless Rust service. Loads every `*.cedar` file from `PDP_POLICY_DIR`, evalua
 | `PDP_HEALTH_ADDR` | `0.0.0.0:8182` | plain `/healthz` when TLS is on (probes) |
 | `PDP_MODE` / `PDP_SHADOW_SYSTEMS` | `enforce` / none | shadow mode: evaluate and audit, but let every action (or only these systems) through ([docs/shadow-mode.md](../docs/shadow-mode.md)) |
 | `PDP_TOTALS_MAX_ENTRIES` | 200000 | size of the per-agent running totals store; full means writes are denied ([docs/running-totals.md](../docs/running-totals.md)) |
+| `PDP_MAPPING` `upstream` and `pins` | none | check MCP tools against reviewed hashes; `pdp pins` prints them ([docs/tool-pinning.md](../docs/tool-pinning.md)) |
+| `PDP_DELEGATION_KEY` / `_MODE` / `_MAX_DEPTH` / `_TTL_SECS` / `_PUBLIC_KEYS` | none / `nested` / 3 / 3600 / none | agents hiring agents: signed grants, and whether a parent's rules and totals cover its delegates ([docs/delegation.md](../docs/delegation.md)) |
 | `PDP_DATABASE_URL` / `PDP_DATABASE_CA_FILE` | none | [Enterprise] running totals in Postgres, shared by every replica ([docs/enterprise.md](../docs/enterprise.md)) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` and other `OTEL_*` | none | OpenTelemetry traces and metrics over OTLP/HTTP ([docs/observability.md](../docs/observability.md)) |
 | `PDP_APPROVALS_URL` / `PDP_APPROVALS_REDEEM_TOKEN` | none | single-use approvals: redeem each approval at the approvals service before allowing ([docs/approvals.md](../docs/approvals.md)) |
@@ -70,7 +72,8 @@ is counted all the same.
 `principal = Agent::"<agent id>"`, `action = Action::"<action.name>"`,
 `resource = Resource::"<system>/<type>/<id>"`. Everything else is in `context`; see the header of
 `policies/starter/credit-release.cedar`. Cedar has no floats: `context.amount` is whole units,
-`context.amount_minor` is cents.
+`context.amount_minor` is cents and `context.amount_micro` is millionths, for currencies with six
+decimals such as USDC (0.015 USDC is `amount_micro` 15000; in cents it would round to 2).
 
 ## Latency
 

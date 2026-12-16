@@ -6,8 +6,9 @@
 //! ```text
 //! context.totals = { hour_count, day_count,                 // actions allowed so far
 //!                    hour_amount, day_amount,               // whole units, same currency
-//!                    hour_amount_minor, day_amount_minor }  // x 100
-//! ```
+//!                    hour_amount_minor, day_amount_minor,   // x 100
+//!                    hour_amount_micro, day_amount_micro }  // x 1,000,000 (USDC and other
+//! ```                                                       //  six-decimal currencies)
 //!
 //! Windows are rolling (the last 60 minutes and the last 24 hours). Totals hold what was already
 //! allowed *before* this action, so a cap reads `context.totals.day_amount + context.amount > N`.
@@ -17,7 +18,9 @@
 //! cannot both slip under a cap. The lock is per (agent, action): different agents, or different
 //! actions of one agent, are decided in parallel. A reservation is released when the action does not go ahead
 //! after all (the approval could not be redeemed) or the connector reports it failed.
-//! The agent is `actor.agent.id` without a `@version` suffix.
+//! The agent is `actor.agent.id` without a `@version` suffix. A delegated action in `nested`
+//! mode (see `delegation.rs`) also counts for every agent up its chain: one entry per agent,
+//! reserved and released together, locks taken in key order so chains never deadlock.
 //!
 //! By default state is per engine process and rebuilt from the audit log at start; with several
 //! replicas each keeps its own totals. A [`SharedTotals`] backend (the Enterprise edition's
@@ -44,6 +47,7 @@ struct Entry {
     request_id: String,
     currency: Option<String>,
     minor: i64,
+    micro: i64,
 }
 
 type Key = (String, String);
@@ -54,8 +58,9 @@ type Queue = VecDeque<Entry>;
 pub struct Totals {
     /// One queue per (agent, action), each with its own lock.
     keys: Mutex<HashMap<Key, Arc<Mutex<Queue>>>>,
-    /// request_id -> key, to release a reservation and to make reserving idempotent.
-    index: Mutex<HashMap<String, Key>>,
+    /// request_id -> the keys it is counted under, to release a reservation and to make
+    /// reserving idempotent.
+    index: Mutex<HashMap<String, Vec<Key>>>,
     /// Entries in all queues, against `max_entries`.
     len: AtomicUsize,
     max_entries: usize,
@@ -86,29 +91,48 @@ pub fn key_of(req: &ActionRequest) -> (String, String) {
     (agent_key(&req.actor.agent.id), req.action.name.clone())
 }
 
-/// (currency, amount x 100).
-pub fn amount_of(req: &ActionRequest) -> (Option<String>, i64) {
-    minor_of(req)
+/// What one action adds to the totals: its currency, amount x 100 and amount x 1,000,000.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Money {
+    pub currency: Option<String>,
+    pub minor: i64,
+    pub micro: i64,
 }
 
-/// The `context.totals` record from counts and minor-unit sums.
-pub fn context_value(hour_count: i64, day_count: i64, hour_minor: i64, day_minor: i64) -> Value {
+pub fn amount_of(req: &ActionRequest) -> Money {
+    match &req.amount {
+        Some(a) => Money {
+            currency: Some(a.currency.clone()),
+            minor: a.minor(),
+            micro: a.micro(),
+        },
+        None => Money::default(),
+    }
+}
+
+/// Counts and sums over one window pair, in the units policies see.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sums {
+    pub hour_count: i64,
+    pub day_count: i64,
+    pub hour_minor: i64,
+    pub day_minor: i64,
+    pub hour_micro: i64,
+    pub day_micro: i64,
+}
+
+/// The `context.totals` record.
+pub fn context_value(s: Sums) -> Value {
     json!({
-        "hour_count": hour_count, "day_count": day_count,
-        "hour_amount": hour_minor / 100, "day_amount": day_minor / 100,
-        "hour_amount_minor": hour_minor, "day_amount_minor": day_minor,
+        "hour_count": s.hour_count, "day_count": s.day_count,
+        "hour_amount": s.hour_minor / 100, "day_amount": s.day_minor / 100,
+        "hour_amount_minor": s.hour_minor, "day_amount_minor": s.day_minor,
+        "hour_amount_micro": s.hour_micro, "day_amount_micro": s.day_micro,
     })
 }
 
 pub fn tracked(req: &ActionRequest) -> bool {
     req.action.verb != "read"
-}
-
-fn minor_of(req: &ActionRequest) -> (Option<String>, i64) {
-    match &req.amount {
-        Some(a) => (Some(a.currency.clone()), (a.value * 100.0).round() as i64),
-        None => (None, 0),
-    }
 }
 
 impl Totals {
@@ -140,7 +164,24 @@ impl Totals {
 
     /// Lock the totals for one write at `now_ms`.
     pub fn lock(&self, req: &ActionRequest, now_ms: u64) -> Guard<'_> {
-        let key = key_of(req);
+        self.lock_key(key_of(req), now_ms)
+    }
+
+    /// Lock this action's totals for each agent (ids without `@version`), returned in the same
+    /// order. Locks are taken in key order, so two chains sharing agents never deadlock.
+    pub fn lock_agents(&self, req: &ActionRequest, agents: &[String], now_ms: u64) -> Vec<Guard<'_>> {
+        let mut order: Vec<usize> = (0..agents.len()).collect();
+        order.sort_by(|a, b| agents[*a].cmp(&agents[*b]));
+        order.dedup_by(|a, b| agents[*a] == agents[*b]);
+        let mut locked: Vec<(usize, Guard<'_>)> = order
+            .into_iter()
+            .map(|i| (i, self.lock_key((agents[i].clone(), req.action.name.clone()), now_ms)))
+            .collect();
+        locked.sort_by_key(|(i, _)| *i);
+        locked.into_iter().map(|(_, g)| g).collect()
+    }
+
+    fn lock_key(&self, key: Key, now_ms: u64) -> Guard<'_> {
         let queue = self.keys.lock().entry(key.clone()).or_default().clone();
         let mut g = Guard {
             totals: self,
@@ -152,28 +193,32 @@ impl Totals {
         g
     }
 
-    /// Record an action that went ahead without a reservation (e.g. in shadow mode). Idempotent.
-    pub fn ensure(&self, req: &ActionRequest, ts_ms: u64) {
+    /// Record an action that went ahead without a reservation (e.g. in shadow mode), for the
+    /// acting agent and `also` (delegation). Idempotent.
+    pub fn ensure(&self, req: &ActionRequest, also: &[String], ts_ms: u64) {
         if !tracked(req) {
             return;
         }
-        let mut g = self.lock(req, now_ms());
-        g.now_ms = ts_ms;
-        let _ = g.reserve(req);
+        for mut g in self.lock_agents(req, &agents_for(req, also), now_ms()) {
+            g.now_ms = ts_ms;
+            let _ = g.reserve(req);
+        }
     }
 
     /// Undo a reservation: the action did not happen after all. Idempotent.
     pub fn release(&self, request_id: &str) {
-        let Some(key) = self.index.lock().remove(request_id) else {
+        let Some(keys) = self.index.lock().remove(request_id) else {
             return;
         };
-        let Some(queue) = self.keys.lock().get(&key).cloned() else {
-            return;
-        };
-        let mut q = queue.lock();
-        let before = q.len();
-        q.retain(|e| e.request_id != request_id);
-        self.len.fetch_sub(before - q.len(), Ordering::Relaxed);
+        for key in keys {
+            let Some(queue) = self.keys.lock().get(&key).cloned() else {
+                continue;
+            };
+            let mut q = queue.lock();
+            let before = q.len();
+            q.retain(|e| e.request_id != request_id);
+            self.len.fetch_sub(before - q.len(), Ordering::Relaxed);
+        }
     }
 
     /// Rebuild from an audit log (JSON lines): writes allowed or let through in the last 24 hours,
@@ -206,9 +251,15 @@ impl Totals {
                         continue;
                     };
                     if tracked(&req) {
-                        let mut g = self.lock(&req, now);
-                        g.now_ms = ts;
-                        if g.reserve(&req).is_ok() {
+                        let also: Vec<String> =
+                            serde_json::from_value(body["decision"]["delegated"]["counts_for"].clone())
+                                .unwrap_or_default();
+                        let mut ok = false;
+                        for mut g in self.lock_agents(&req, &agents_for(&req, &also), now) {
+                            g.now_ms = ts;
+                            ok |= g.reserve(&req).is_ok();
+                        }
+                        if ok {
                             n += 1;
                         }
                     }
@@ -226,6 +277,17 @@ impl Totals {
         }
         Ok(n)
     }
+}
+
+/// The acting agent, then `also` (without duplicates).
+pub fn agents_for(req: &ActionRequest, also: &[String]) -> Vec<String> {
+    let mut v = vec![key_of(req).0];
+    for a in also {
+        if !v.contains(a) {
+            v.push(a.clone());
+        }
+    }
+    v
 }
 
 /// Outcome statuses that mean the action did not change the system.
@@ -246,36 +308,40 @@ impl Guard<'_> {
         self.totals.len.fetch_sub(expired.len(), Ordering::Relaxed);
         let mut index = self.totals.index.lock();
         for id in expired {
-            if index.get(&id) == Some(&self.key) {
-                index.remove(&id);
+            if let Some(keys) = index.get_mut(&id) {
+                keys.retain(|k| *k != self.key);
+                if keys.is_empty() {
+                    index.remove(&id);
+                }
             }
         }
     }
 
     /// The `context.totals` record for this request: what was allowed before it.
     pub fn context(&self, req: &ActionRequest) -> Value {
-        let (currency, _) = minor_of(req);
-        let (mut hc, mut dc, mut hm, mut dm) = (0i64, 0i64, 0i64, 0i64);
-        {
-            for e in self.queue.iter() {
-                if e.request_id == req.request_id {
-                    continue;
-                }
-                let in_hour = e.ts_ms + HOUR_MS > self.now_ms;
-                let same = currency.is_some() && e.currency == currency;
-                dc += 1;
+        let currency = amount_of(req).currency;
+        let mut s = Sums::default();
+        for e in self.queue.iter() {
+            if e.request_id == req.request_id {
+                continue;
+            }
+            let in_hour = e.ts_ms + HOUR_MS > self.now_ms;
+            let same = currency.is_some() && e.currency == currency;
+            s.day_count += 1;
+            if same {
+                // Saturating: a sum past i64 stays at the top and meets every cap.
+                s.day_minor = s.day_minor.saturating_add(e.minor);
+                s.day_micro = s.day_micro.saturating_add(e.micro);
+            }
+            if in_hour {
+                s.hour_count += 1;
                 if same {
-                    dm += e.minor;
-                }
-                if in_hour {
-                    hc += 1;
-                    if same {
-                        hm += e.minor;
-                    }
+                    s.hour_minor = s.hour_minor.saturating_add(e.minor);
+                    s.hour_micro = s.hour_micro.saturating_add(e.micro);
                 }
             }
         }
-        context_value(hc, dc, hm, dm)
+        context_value(s)
     }
 
     /// Count this allowed action. Err when the store is full (the caller denies: fail closed).
@@ -283,7 +349,7 @@ impl Guard<'_> {
         let max = self.totals.max_entries;
         {
             let mut index = self.totals.index.lock();
-            if index.contains_key(&req.request_id) {
+            if index.get(&req.request_id).is_some_and(|k| k.contains(&self.key)) {
                 return Ok(());
             }
             // Every increment happens under `index`, so check-then-add cannot overshoot; decrements
@@ -292,14 +358,15 @@ impl Guard<'_> {
                 return Err(format!("running totals hold {max} entries (PDP_TOTALS_MAX_ENTRIES)"));
             }
             self.totals.len.fetch_add(1, Ordering::Relaxed);
-            index.insert(req.request_id.clone(), self.key.clone());
+            index.entry(req.request_id.clone()).or_default().push(self.key.clone());
         }
-        let (currency, minor) = minor_of(req);
+        let Money { currency, minor, micro } = amount_of(req);
         let entry = Entry {
             ts_ms: self.now_ms,
             request_id: req.request_id.clone(),
             currency,
             minor,
+            micro,
         };
         // Keep the queue ordered by time (restored entries arrive in log order anyway).
         let pos = self
@@ -341,8 +408,9 @@ pub trait SharedTotals: Send + Sync {
         req: &'a ActionRequest,
         identity: Option<&'a VerifiedAgent>,
     ) -> BoxFut<'a, Decision>;
-    /// Count an action that went ahead without a reservation (shadow mode). Idempotent.
-    fn ensure<'a>(&'a self, req: &'a ActionRequest) -> BoxFut<'a, anyhow::Result<()>>;
+    /// Count an action that went ahead without a reservation (shadow mode), for the acting
+    /// agent and `also` (delegation, see [`agents_for`]). Idempotent.
+    fn ensure<'a>(&'a self, req: &'a ActionRequest, also: &'a [String]) -> BoxFut<'a, anyhow::Result<()>>;
     /// Drop a reservation or count.
     fn release<'a>(&'a self, request_id: &'a str) -> BoxFut<'a, anyhow::Result<()>>;
     /// Name for `/healthz`, e.g. `postgres`.

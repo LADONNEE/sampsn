@@ -35,6 +35,12 @@ pub struct McpMapping {
     pub roles_header: String,
     #[serde(default)]
     pub tools: HashMap<String, ToolMapping>,
+    /// The MCP server behind this route, to check its tools against `pins` (see `pins.rs`).
+    #[serde(default)]
+    pub upstream: Option<crate::pins::Upstream>,
+    /// Tool name -> `sha256:<hex>` of its definition, as printed by `pdp pins`.
+    #[serde(default)]
+    pub pins: BTreeMap<String, String>,
 }
 
 fn default_agent_header() -> String {
@@ -84,7 +90,33 @@ pub enum Mapped {
 
 impl McpMapping {
     pub fn from_json(src: &str) -> anyhow::Result<Self> {
-        Ok(serde_json::from_str(src)?)
+        let m: Self = serde_json::from_str(src)?;
+        anyhow::ensure!(
+            m.pins.is_empty() || m.upstream.is_some(),
+            "mapping has pins but no upstream to check them against"
+        );
+        for (tool, pin) in &m.pins {
+            let hex = pin.strip_prefix("sha256:").unwrap_or("");
+            anyhow::ensure!(
+                hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+                "pin for {tool} is not sha256:<64 hex digits>"
+            );
+        }
+        if let Some(u) = &m.upstream {
+            anyhow::ensure!(
+                u.url.starts_with("https://")
+                    || u.url.starts_with("http://127.0.0.1")
+                    || u.url.starts_with("http://localhost"),
+                "upstream.url must be https (plain http only to localhost)"
+            );
+        }
+        Ok(m)
+    }
+
+    /// The pin checker for this route, if it names an upstream.
+    pub fn pins(&self) -> Option<crate::pins::Pins> {
+        let up = self.upstream.clone()?;
+        Some(crate::pins::Pins::new(&self.system, up, self.pins.clone()))
     }
 
     /// `headers` keys must be lower-case (as Envoy sends them).
@@ -207,6 +239,7 @@ impl McpMapping {
             attributes,
             justification,
             approval_token: headers.get("x-approval-token").cloned(),
+            delegation_token: headers.get("x-delegation-token").cloned(),
             context: None,
         }))
     }

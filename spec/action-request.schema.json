@@ -62,8 +62,8 @@
       "required": ["value", "currency"],
       "additionalProperties": false,
       "properties": {
-        "value": { "type": "number" },
-        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+        "value": { "type": "number", "description": "Exact to the millionth (0.015 USDC = amount_micro 15000) up to about 9 billion units." },
+        "currency": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{2,9}$", "description": "ISO 4217 code (EUR) or a token symbol (USDC)." }
       }
     },
     "attributes": {
@@ -73,6 +73,7 @@
     },
     "justification": { "type": "string", "description": "Reason supplied by the agent." },
     "approval_token": { "type": "string", "description": "Signed token from a prior require_approval decision." },
+    "delegation_token": { "type": "string", "description": "Grant from the agent that hired this one (Decision.delegation_grant.token of the hire)." },
     "context": {
       "type": "object",
       "additionalProperties": false,

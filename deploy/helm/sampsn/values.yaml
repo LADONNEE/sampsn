@@ -29,6 +29,12 @@ pdp:
   # Each replica keeps its own totals: see docs/running-totals.md before relying on exact caps.
   totals:
     maxEntries: 200000       # writes held over 24 h; when full, writes are denied (fail closed)
+  # Agents hiring agents (docs/delegation.md). Needs secrets.delegationSigningSeed.
+  delegation:
+    enabled: false
+    mode: nested             # nested: a parent's rules and totals also cover its delegates; own: they don't
+    maxDepth: 3
+    ttlSecs: 3600
   # Each replica keeps its own hash-chained, signed audit file on its own volume.
   audit:
     enabled: true
@@ -66,7 +72,14 @@ pdp:
       image: ghcr.io/spiffe/spiffe-helper
       tag: "0.12.3"
   # Optional MCP tool mapping for the ext_authz path (see examples/agentgateway/mapping.json).
+  # With "upstream" and "pins" the engine checks the MCP server's tools against reviewed hashes
+  # (docs/tool-pinning.md).
   mapping: {}
+  # Token for mapping.upstream, from an existing Secret, exposed as the variable named in
+  # mapping.upstream.token_env. Never put the token itself in values.
+  upstreamTokenSecret:
+    name: ""
+    key: token
   podDisruptionBudget:
     minAvailable: 1
   nodeSelector: {}
@@ -120,13 +133,14 @@ secrets:
   approvalSigningSeed: ""   # `pdp keygen` pair 1, seed
   approvalPublicKey: ""     # pair 1, public key
   auditSigningSeed: ""      # `pdp keygen` pair 2, seed (optional when pdp.audit.checkpoint.signer is set)
+  delegationSigningSeed: "" # `pdp keygen` pair 3, seed; only with pdp.delegation.enabled
   approvers: "{}"           # {"<token>": {"id": "u-3001", "groups": ["credit-management"]}}
   license: ""               # [Enterprise] LADONNEE licence token; evaluation mode without it
   approvalsRedeemToken: ""  # engine -> approvals shared secret (single-use approvals); generated if empty
   approvalsSessionSecret: "" # signs approver sign-in cookies; generated if empty
   oidcClientSecret: ""      # client secret of the approvals app at your identity provider
-  # With existingSecret, add keys approvals-redeem-token, approvals-session-secret and (for sign-in)
-  # oidc-client-secret.
+  # With existingSecret, add keys approvals-redeem-token, approvals-session-secret, (for sign-in)
+  # oidc-client-secret and (with pdp.delegation.enabled) delegation-signing-seed.
 
 # OpenTelemetry export from the engine and the approvals service (docs/observability.md): spans
 # joined to the caller's trace via `traceparent`, decision and approval metrics. OTLP over HTTP
