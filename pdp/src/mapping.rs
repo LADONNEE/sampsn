@@ -31,6 +31,11 @@
 //! <j@x.com>` is one address), an array of those, or an array of objects with `email` or
 //! `address`. Something that is not an address still counts, with the domain `""`, so a rule
 //! that lists allowed domains refuses it.
+//!
+//! `justification` is a JSON pointer (`"/reason"`) or, for servers whose tools take no reason, a
+//! template that describes the change from its arguments: `"add {/user_name} to {/group_name}"`.
+//! A template needs at least one `{/pointer}`; if any of them is missing or empty there is no
+//! justification at all, so `writes-need-reason` refuses the call.
 
 use crate::model::{Action, ActionRequest, Actor, Agent, Amount, Principal, Resource, SPEC_VERSION};
 use serde::Deserialize;
@@ -82,6 +87,7 @@ pub struct ToolMapping {
     /// JSON pointer or a literal ISO currency code such as "EUR".
     #[serde(default)]
     pub currency: Option<String>,
+    /// JSON pointer, or a template with `{/pointer}` placeholders (see the module docs).
     #[serde(default)]
     pub justification: Option<String>,
     #[serde(default)]
@@ -134,6 +140,16 @@ impl McpMapping {
             );
         }
         for (name, t) in &m.tools {
+            if let Some(j) = &t.justification {
+                if !j.starts_with('/') {
+                    let pointers = template_pointers(j)
+                        .map_err(|e| anyhow::anyhow!("tool {name}: justification template: {e}"))?;
+                    anyhow::ensure!(
+                        !pointers.is_empty(),
+                        "tool {name}: justification must be a JSON pointer or a template with at least one {{/pointer}}"
+                    );
+                }
+            }
             if let Some(r) = &t.recipients {
                 anyhow::ensure!(!r.fields.is_empty(), "tool {name}: recipients.fields is empty");
                 anyhow::ensure!(
@@ -269,7 +285,7 @@ impl McpMapping {
                     m.resource_type.clone(),
                     m.resource_id.as_deref().and_then(|p| pointer_string(&args, p)),
                     amount,
-                    m.justification.as_deref().and_then(|p| pointer_string(&args, p)),
+                    m.justification.as_deref().and_then(|j| justification(&args, j)),
                     attributes,
                 )
             }
@@ -386,6 +402,49 @@ pub fn domain_of(addr: &str) -> &str {
         }
         _ => "",
     }
+}
+
+/// The `{/pointer}` placeholders of a justification template, in order.
+fn template_pointers(t: &str) -> Result<Vec<&str>, String> {
+    let mut out = Vec::new();
+    let mut rest = t;
+    while let Some(open) = rest.find(['{', '}']) {
+        if rest[open..].starts_with('}') {
+            return Err("'}' without '{'".into());
+        }
+        let after = &rest[open + 1..];
+        let close = after.find('}').ok_or("'{' without '}'")?;
+        let p = &after[..close];
+        if !p.starts_with('/') || p.contains('{') {
+            return Err(format!("{{{p}}} is not a JSON pointer"));
+        }
+        out.push(p);
+        rest = &after[close + 1..];
+    }
+    Ok(out)
+}
+
+/// The justification for one call: the string at a pointer, or a filled-in template. `None` if a
+/// value is missing or blank, so the call has no reason rather than half a reason.
+fn justification(args: &Value, j: &str) -> Option<String> {
+    if j.starts_with('/') {
+        return pointer_string(args, j);
+    }
+    let mut out = String::new();
+    let mut rest = j;
+    for p in template_pointers(j).ok()? {
+        let open = rest.find('{')?;
+        out.push_str(&rest[..open]);
+        let v = pointer_string(args, p)?;
+        let v = v.trim();
+        if v.is_empty() {
+            return None;
+        }
+        out.push_str(v);
+        rest = &rest[open + p.len() + 2..];
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 fn pointer_string(v: &Value, p: &str) -> Option<String> {
