@@ -35,7 +35,11 @@
 //! `justification` is a JSON pointer (`"/reason"`) or, for servers whose tools take no reason, a
 //! template that describes the change from its arguments: `"add {/user_name} to {/group_name}"`.
 //! A template needs at least one `{/pointer}`; if any of them is missing or empty there is no
-//! justification at all, so `writes-need-reason` refuses the call.
+//! justification at all, so `writes-need-reason` refuses the call. A list of strings is joined
+//! with spaces, so `"gcloud {/args}"` gives the command as typed.
+//!
+//! For cloud CLI tools (`aws ...`, `gcloud ...`), `command` reads the command and prices what it
+//! starts: see [`crate::cli`].
 
 use crate::model::{Action, ActionRequest, Actor, Agent, Amount, Principal, Resource, SPEC_VERSION};
 use serde::Deserialize;
@@ -94,6 +98,9 @@ pub struct ToolMapping {
     pub attributes: BTreeMap<String, String>,
     #[serde(default)]
     pub recipients: Option<Recipients>,
+    /// A cloud CLI command to read (see `cli.rs`).
+    #[serde(default)]
+    pub command: Option<crate::cli::CommandSpec>,
 }
 
 /// Where a message tool's recipients are (see the module docs).
@@ -147,6 +154,23 @@ impl McpMapping {
                     anyhow::ensure!(
                         !pointers.is_empty(),
                         "tool {name}: justification must be a JSON pointer or a template with at least one {{/pointer}}"
+                    );
+                }
+            }
+            if let Some(c) = &t.command {
+                c.validate().map_err(|e| anyhow::anyhow!("tool {name}: {e}"))?;
+                anyhow::ensure!(
+                    t.amount.is_none() && t.recipients.is_none(),
+                    "tool {name}: command cannot be combined with amount or recipients"
+                );
+                for k in crate::cli::ATTRIBUTES
+                    .iter()
+                    .copied()
+                    .chain(c.flags.keys().map(String::as_str))
+                {
+                    anyhow::ensure!(
+                        !t.attributes.contains_key(k),
+                        "tool {name}: attribute {k} is set by command"
                     );
                 }
             }
@@ -275,6 +299,13 @@ impl McpMapping {
                         });
                     }
                     attributes.insert("recipients".into(), serde_json::json!(all));
+                }
+                if let Some(c) = &m.command {
+                    let read = c.read(&args);
+                    attributes.extend(read.attributes);
+                    if read.amount.is_some() {
+                        amount = read.amount;
+                    }
                 }
                 (
                     Action {
@@ -428,14 +459,14 @@ fn template_pointers(t: &str) -> Result<Vec<&str>, String> {
 /// value is missing or blank, so the call has no reason rather than half a reason.
 fn justification(args: &Value, j: &str) -> Option<String> {
     if j.starts_with('/') {
-        return pointer_string(args, j);
+        return pointer_text(args, j);
     }
     let mut out = String::new();
     let mut rest = j;
     for p in template_pointers(j).ok()? {
         let open = rest.find('{')?;
         out.push_str(&rest[..open]);
-        let v = pointer_string(args, p)?;
+        let v = pointer_text(args, p)?;
         let v = v.trim();
         if v.is_empty() {
             return None;
@@ -452,6 +483,16 @@ fn pointer_string(v: &Value, p: &str) -> Option<String> {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
         _ => None,
+    }
+}
+
+/// Like `pointer_string`, and a list of strings is joined with spaces (a command as words).
+fn pointer_text(v: &Value, p: &str) -> Option<String> {
+    match v.pointer(p)? {
+        Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_string) => {
+            Some(items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+        }
+        _ => pointer_string(v, p),
     }
 }
 

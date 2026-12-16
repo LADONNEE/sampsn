@@ -1,0 +1,28 @@
+{
+  "system": "aws",
+  "tools": {
+    "call_aws": {
+      "action": "cloud.command", "verb": "call", "resource_type": "aws_cli",
+      "justification": "{/cli_command}",
+      "command": {
+        "field": "/cli_command",
+        "program": "aws",
+        "flags": { "region": ["--region"], "profile": ["--profile"] },
+        "priced": {
+          "ec2 run-instances": { "size": ["--instance-type"], "count": ["--count"] },
+          "ec2 modify-instance-attribute": { "size": ["--instance-type"] }
+        },
+        "prices_per_hour": {
+          "t3.micro": 0.0104,
+          "t3.medium": 0.0416,
+          "m7i.large": 0.1008,
+          "m7i.xlarge": 0.2016,
+          "g5.xlarge": 1.006,
+          "p5.48xlarge": 55.04
+        },
+        "price_currency": "USD"
+      }
+    },
+    "suggest_aws_commands": { "action": "cloud.read", "verb": "read", "resource_type": "aws_cli" }
+  }
+}

@@ -7,6 +7,7 @@
 pub mod approval;
 pub mod audit;
 pub mod checkpoint;
+pub mod cli;
 pub mod delegation;
 pub mod engine;
 pub mod extauthz;
