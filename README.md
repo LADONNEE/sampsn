@@ -77,7 +77,7 @@ The Community binaries refuse to start with an Enterprise-only setting rather th
 the protection it asks for. Details: [docs/enterprise.md](docs/enterprise.md).
 
 **Need support, a pilot or the Enterprise edition?** Write to LADONNEE Consulting at
-[support@ladonnee.com](mailto:support@ladonnee.com?subject=SAMPSN) or see
+[sampsn@ladonnee.com](mailto:sampsn@ladonnee.com?subject=SAMPSN) or see
 [sampsn.ladonnee.com](https://sampsn.ladonnee.com). Questions about the Community edition are welcome in
 [GitHub Discussions](https://github.com/LADONNEE/sampsn/discussions).
 
