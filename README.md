@@ -2,6 +2,10 @@
 
 *Some agents may pass. Some not.*
 
+[![SAMPSN demo: an AI agent's SAP order-to-cash actions, an approval and the verified audit trail](docs/demo/sampsn-demo-poster.png)](https://www.youtube.com/watch?v=WfHK-AwLSqU)
+
+▶ [1-minute demo](https://www.youtube.com/watch?v=WfHK-AwLSqU): five SAP order-to-cash decisions from an AI agent, the approval in the inbox (self-approval refused), the retry and the verified audit trail.
+
 SAMPSN (said like "Samson"; short for "Some Agents May Pass, Some Not") by LADONNEE is a vendor-neutral policy, approval and audit engine for AI agent actions.
 
 Agent gateways (agentgateway, Envoy, Kong) already handle authentication, routing and tool allow-lists.
