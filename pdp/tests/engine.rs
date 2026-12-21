@@ -52,6 +52,19 @@ fn small_release_is_allowed_with_obligation() {
 }
 
 #[test]
+fn release_in_another_currency_needs_credit_manager() {
+    // The amount limits are in EUR; a USD release is not compared with them, so a person decides.
+    let mut r = example();
+    let a = r.amount.as_mut().unwrap();
+    a.value = 17.55;
+    a.currency = "USD".into();
+    let d = engine().decide(&r);
+    assert_eq!(d.outcome, Outcome::RequireApproval);
+    assert_eq!(d.reasons, vec!["credit-release-other-currency"]);
+    assert_eq!(d.approval.unwrap().approver_group, "credit-management");
+}
+
+#[test]
 fn boundary_50k_is_allowed_50k_and_a_cent_is_not() {
     let e = engine();
     let mut r = example();

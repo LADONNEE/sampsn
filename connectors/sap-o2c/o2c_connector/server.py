@@ -6,7 +6,7 @@ agent cannot understate an amount to slip under a limit. Every write is checked 
 decision engine first; only `allow` reaches S/4, and the change id comes back for the audit trail.
 
 Run over stdio: `o2c-mcp`, or over Streamable HTTP: `o2c-mcp --http` (see action_firewall.serve). Environment: PDP_URL, APPROVALS_URL, O2C_SYSTEM, O2C_AGENT_ID,
-O2C_ON_BEHALF_OF, O2C_USER_ROLES.
+O2C_ON_BEHALF_OF, O2C_USER_ROLES; O2C_S4_URL and its credentials for a real S/4HANA (read-only, see s4_odata).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from action_firewall import ApprovalsClient, Decider, Guard, HttpDecider, Identity
 from action_firewall.serve import serve
 from .mock_s4 import MockS4, OrderNotFound
+from .s4_odata import S4Error, S4OData
 
 INSTRUCTIONS = (
     "Order-to-cash tools for SAP S/4HANA. Reads are free. Releasing a credit block or removing a "
@@ -29,9 +30,9 @@ INSTRUCTIONS = (
 )
 
 
-def build_server(s4: MockS4 | None = None, decider: Decider | None = None, identity: Identity | None = None,
+def build_server(s4: MockS4 | S4OData | None = None, decider: Decider | None = None, identity: Identity | None = None,
                  system: str | None = None, approvals: ApprovalsClient | None = None) -> MCPServer:
-    s4 = s4 or MockS4.with_sample_data()
+    s4 = s4 or (S4OData.from_env() if os.environ.get("O2C_S4_URL") else MockS4.with_sample_data())
     decider = decider or HttpDecider()
     approvals = approvals or ApprovalsClient()
     identity = identity or Identity.from_env()
@@ -46,11 +47,14 @@ def build_server(s4: MockS4 | None = None, decider: Decider | None = None, ident
             order = s4.get(sales_order)
         except OrderNotFound:
             return {"status": "error", "message": f"sales order {sales_order} not found"}
+        except S4Error as e:
+            return {"status": "error", "message": f"not executed: {e}"}
+        attributes = {k: order[k] for k in ("company_code", "customer", "customer_risk_class", "sales_organization")
+                      if order.get(k) not in (None, "")}
         return guard.write(
             tool=tool, action=action, verb=verb, resource_type="sales_order", resource_id=sales_order,
             reason=reason, approval_id=approval_id, amount=order["net_value"], currency=order["currency"],
-            attributes={"company_code": order["company_code"], "customer": order["customer"],
-                        "customer_risk_class": order["customer_risk_class"]},
+            attributes=attributes,
             apply=lambda: apply(sales_order, guard.actor, reason),
         )
 
@@ -60,10 +64,15 @@ def build_server(s4: MockS4 | None = None, decider: Decider | None = None, ident
             return s4.get(sales_order)
         except OrderNotFound:
             return {"status": "error", "message": f"sales order {sales_order} not found"}
+        except S4Error as e:
+            return {"status": "error", "message": str(e)}
 
     @server.tool(description="List sales orders that have a credit block or a delivery block.")
     def list_blocked_orders() -> dict[str, Any]:
-        return {"orders": s4.blocked()}
+        try:
+            return {"orders": s4.blocked()}
+        except S4Error as e:
+            return {"status": "error", "message": str(e)}
 
     @server.tool(description="Release the credit block on a sales order. Requires a business reason. "
                              "Subject to amount limits and segregation of duties. Pass approval_id only "
