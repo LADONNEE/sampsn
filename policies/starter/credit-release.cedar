@@ -55,6 +55,22 @@ when {
   !(context.approved && context has approval_group && context.approval_group == "credit-management")
 };
 
+// The limits above are in EUR. A release in any other currency is not compared with them, so a
+// credit manager decides. EDIT: add the currencies you trade in, each with its own limits above.
+@id("credit-release-other-currency")
+@approval("credit-management")
+@approval_sla_minutes("240")
+@approval_message("Credit release in a currency other than EUR: the limits are set in EUR, so a credit manager decides.")
+forbid (
+  principal,
+  action == Action::"sales_order.release_credit_block",
+  resource
+)
+when {
+  context has amount && context has currency && !["EUR"].contains(context.currency) &&
+  !(context.approved && context has approval_group && context.approval_group == "credit-management")
+};
+
 @id("credit-release-allowed")
 @obligation("attach_change_id")
 permit (
