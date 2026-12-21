@@ -16,4 +16,5 @@
    ```
    The answer is `require_approval` by `credit-management` with reason `credit-release-over-50k`.
 
-The SAP O2C MCP server behind it arrives in M2.
+The SAP order-to-cash MCP server is [connectors/sap-o2c](../../connectors/sap-o2c). It checks each write
+itself, so it can also run without a gateway: over stdio, or over HTTP (`o2c-mcp --http`).

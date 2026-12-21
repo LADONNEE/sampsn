@@ -4,7 +4,7 @@ Same engine, approvals service and audit trail as the SAP connector; only the ma
 The agent passes the opportunity id, the discount and a reason. Deal size, owner and current
 discount are read from Salesforce, so the agent cannot misstate them.
 
-Run over stdio: `sf-mcp`. Environment: PDP_URL, APPROVALS_URL, SF_SYSTEM, SF_AGENT_ID,
+Run over stdio: `sf-mcp`, or over Streamable HTTP: `sf-mcp --http` (see action_firewall.serve). Environment: PDP_URL, APPROVALS_URL, SF_SYSTEM, SF_AGENT_ID,
 SF_ON_BEHALF_OF, SF_USER_ROLES.
 """
 
@@ -14,6 +14,7 @@ import os
 from typing import Any
 
 from action_firewall import ApprovalsClient, Decider, Guard, HttpDecider, Identity
+from action_firewall.serve import serve
 from mcp.server.mcpserver import MCPServer
 
 from .mock_org import MockOrg, NotFound
@@ -94,7 +95,7 @@ def build_server(org: MockOrg | None = None, decider: Decider | None = None, ide
 
 
 def main() -> None:
-    build_server().run("stdio")
+    serve(build_server())
 
 
 if __name__ == "__main__":

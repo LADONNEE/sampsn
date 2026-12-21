@@ -23,5 +23,6 @@ cargo build -p action-firewall-pdp
 pytest connectors/sap-o2c/tests        # starts the real engine for the end-to-end tests
 ```
 
-Run as an MCP server over stdio: `o2c-mcp` (env: `PDP_URL`, `O2C_SYSTEM`, `O2C_AGENT_ID`,
+Run as an MCP server over stdio: `o2c-mcp`, or over HTTP for remote agents: `o2c-mcp --http`
+(token required, see [the SDK](../../sdk/connector-py/README.md#serving-over-http)) (env: `PDP_URL`, `O2C_SYSTEM`, `O2C_AGENT_ID`,
 `O2C_ON_BEHALF_OF`, `O2C_USER_ROLES`).

@@ -16,5 +16,6 @@ tools to the action model and reads the facts policies need from Salesforce.
 An approval is bound to the exact discount: approving 25% does not cover 35%.
 
 Backed by an in-memory mock org (`sf_connector/mock_org.py`); swapping in a real org through the
-REST API only touches that module. Run as an MCP server over stdio: `sf-mcp` (env: `PDP_URL`,
+REST API only touches that module. Run as an MCP server over stdio: `sf-mcp`, or over HTTP for remote agents: `sf-mcp --http` (token
+required, see [the SDK](../../sdk/connector-py/README.md#serving-over-http)) (env: `PDP_URL`,
 `APPROVALS_URL`, `SF_SYSTEM`, `SF_AGENT_ID`, `SF_ON_BEHALF_OF`, `SF_USER_ROLES`).
