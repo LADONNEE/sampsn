@@ -1,6 +1,6 @@
 {
   "name": "action-firewall-approvals",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Human approval queue for SAMPSN: four-eyes check, notifications, signed approval tokens",
   "license": "Apache-2.0",
