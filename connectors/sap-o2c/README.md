@@ -13,9 +13,10 @@ The agent only names the order and gives a reason. The amount comes from the sys
 agent cannot understate it to get under a limit. Only `allow` reaches S/4; the SAP change id is
 returned and logged next to the decision. If the engine is unreachable, the connector denies.
 
-Backed by an in-memory mock of the S/4 sales order API (`o2c_connector/mock_s4.py`,
-sample data in `o2c_connector/data/`). Swapping in the real `API_SALES_ORDER_SRV` OData service
-only touches that one module.
+Backed by an in-memory mock of S/4HANA (`o2c_connector/mock_s4.py`, sample data in
+`o2c_connector/data/`). A real system needs two OData services: `API_SALES_ORDER_SRV` to read orders
+and remove delivery blocks, and `API_SLS_DOC_WITH_CREDIT_BLOCK` to release credit blocks. Swapping
+them in only touches that one module; it is not built yet.
 
 ```
 pip install -e "connectors/sap-o2c[dev]"

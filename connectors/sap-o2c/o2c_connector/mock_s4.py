@@ -1,4 +1,5 @@
-"""In-memory stand-in for the S/4HANA sales order API (API_SALES_ORDER_SRV).
+"""In-memory stand-in for S/4HANA: API_SALES_ORDER_SRV (orders, delivery blocks) and
+API_SLS_DOC_WITH_CREDIT_BLOCK (credit block release).
 
 Field names follow the business meaning, not the OData names, so the demo stays readable.
 Every write returns a change id, which the audit trail ties to the decision.
