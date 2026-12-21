@@ -6,7 +6,7 @@ agent cannot understate an amount to slip under a limit. Every write is checked 
 decision engine first; only `allow` reaches S/4, and the change id comes back for the audit trail.
 
 Run over stdio: `o2c-mcp`, or over Streamable HTTP: `o2c-mcp --http` (see action_firewall.serve). Environment: PDP_URL, APPROVALS_URL, O2C_SYSTEM, O2C_AGENT_ID,
-O2C_ON_BEHALF_OF, O2C_USER_ROLES; O2C_S4_URL and its credentials for a real S/4HANA (read-only, see s4_odata).
+O2C_ON_BEHALF_OF, O2C_USER_ROLES; O2C_S4_URL and its credentials for a real S/4HANA (read-only unless O2C_S4_WRITES=1, see s4_odata).
 """
 
 from __future__ import annotations

@@ -1,5 +1,10 @@
-"""The read-only S/4HANA connection, against a local server that answers like SAP's API sandbox."""
+"""The S/4HANA connection, against a local server that answers like SAP.
 
+Reads are shaped like SAP's API sandbox answers. Writes follow SAP's OData V2 conventions (CSRF
+token tied to a session cookie, function import by POST, PATCH with If-Match): the sandbox refuses
+all writes, so this side is not yet checked against a real system."""
+
+import copy
 import gzip
 import json
 import os
@@ -38,6 +43,22 @@ ORDERS = {
 
 class FakeSap(BaseHTTPRequestHandler):
     seen: list = []
+    credit: list = []
+    orders: dict = {}
+    writable = False      # SAP's sandbox: every write is refused with 405
+    tokens: dict = {}     # session cookie -> CSRF token
+    issued = 0
+    expire_once = False   # the next write finds its token expired
+    refuse = None         # an OData error to answer the next write with
+    no_effect = False     # answer OK but change nothing
+
+    @classmethod
+    def reset(cls):
+        cls.seen, cls.tokens, cls.issued = [], {}, 0
+        cls.credit, cls.orders = copy.deepcopy(CREDIT_BLOCKED), copy.deepcopy(ORDERS)
+        for so, o in cls.orders.items():
+            o["__metadata"] = {"etag": f"W/\"datetimeoffset'2026-12-21T10%3A00%3A00.{so}Z'\""}
+        cls.writable, cls.expire_once, cls.refuse, cls.no_effect = False, False, None, False
 
     def log_message(self, *a):
         pass
@@ -48,49 +69,117 @@ class FakeSap(BaseHTTPRequestHandler):
             return self.reply(401, {"fault": {"faultstring": "Invalid ApiKey"}})
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
+        if u.path.endswith("_SRV/") or u.path.endswith("_BLOCK/"):  # service document, where clients fetch a token
+            extra = {}
+            if self.headers.get("x-csrf-token", "").lower() == "fetch":
+                session, token = f"s{FakeSap.issued}", f"tok-{FakeSap.issued}"
+                FakeSap.issued += 1
+                FakeSap.tokens[session] = token
+                extra = {"x-csrf-token": token, "set-cookie": f"SAP_SESSIONID={session}; path=/; HttpOnly"}
+            return self.reply(200, {"d": {"EntitySets": []}}, extra=extra)
         if u.path.endswith("/API_SLS_DOC_WITH_CREDIT_BLOCK/A_CreditBlockedSalesDocument"):
-            rows = CREDIT_BLOCKED
+            rows = FakeSap.credit
             if "$filter" in q:
                 want = q["$filter"][0].split("'")[1]
                 rows = [r for r in rows if r["SalesDocument"] == want]
             return self.reply(200, {"d": {"results": rows}}, gz=True)
         if u.path.endswith("/API_SALES_ORDER_SRV/A_SalesOrder"):
-            rows = [o for o in ORDERS.values() if o["DeliveryBlockReason"]]
+            rows = [o for o in FakeSap.orders.values() if o["DeliveryBlockReason"]]
             return self.reply(200, {"d": {"results": rows}})
         if "/API_SALES_ORDER_SRV/A_SalesOrder('" in urllib.parse.unquote(u.path):
             so = urllib.parse.unquote(u.path).split("'")[1]
-            if so in ORDERS:
-                return self.reply(200, {"d": ORDERS[so]})
+            if so in FakeSap.orders:
+                return self.reply(200, {"d": FakeSap.orders[so]})
         return self.reply(404, {"error": {"message": "not found"}})
 
+    def _write_allowed(self):
+        """Checks SAP makes before any change. Returns False after answering."""
+        length = self.headers.get("content-length")
+        if length is None:
+            self.reply(411, {"error": "Content-Length missing"})
+            return False
+        self.body = self.rfile.read(int(length))
+        if self.headers.get("APIKey") != KEY:
+            self.reply(401, {"fault": {"faultstring": "Invalid ApiKey"}})
+            return False
+        if not FakeSap.writable:
+            self.reply(405, {"code": "OPERATION_NOT_SUPPORTED"})
+            return False
+        cookie = self.headers.get("cookie", "")
+        session = cookie.split("SAP_SESSIONID=")[1].split(";")[0] if "SAP_SESSIONID=" in cookie else None
+        token = self.headers.get("x-csrf-token")
+        if FakeSap.expire_once:
+            FakeSap.expire_once = False
+            FakeSap.tokens.pop(session, None)
+        if not session or FakeSap.tokens.get(session) != token:
+            self.reply(403, {"error": "CSRF token validation failed"}, extra={"x-csrf-token": "Required"})
+            return False
+        if FakeSap.refuse:
+            code, msg = FakeSap.refuse
+            FakeSap.refuse = None
+            self.reply(code, {"error": {"code": "V1/042", "message": {"lang": "en", "value": msg}}})
+            return False
+        return True
+
     def do_POST(self):
-        FakeSap.seen.append(("POST " + self.path, None))
-        self.reply(405, {"code": "OPERATION_NOT_SUPPORTED"})
+        FakeSap.seen.append(("POST " + self.path, self.headers.get("x-csrf-token")))
+        if not self._write_allowed():
+            return
+        u = urllib.parse.urlparse(self.path)
+        q = {k: v[0].strip("'") for k, v in urllib.parse.parse_qs(u.query).items()}
+        if u.path.endswith("/API_SLS_DOC_WITH_CREDIT_BLOCK/ReleaseCreditBlock"):
+            doc = next((r for r in FakeSap.credit if r["SalesDocument"] == q.get("SalesDocument")), None)
+            if not doc or q.get("SDDocumentCategory") != doc["SDDocumentCategory"]:
+                return self.reply(400, {"error": {"message": {"value": "Sales document is not credit blocked"}}})
+            if not FakeSap.no_effect:
+                FakeSap.credit.remove(doc)
+            return self.reply(200, {"d": {**doc, "TotalCreditCheckStatus": "A"}})
+        self.reply(404, {"error": {"message": {"value": "not found"}}})
 
-    do_PATCH = do_POST
+    def do_PATCH(self):
+        FakeSap.seen.append(("PATCH " + self.path, self.headers.get("x-csrf-token")))
+        if not self._write_allowed():
+            return
+        so = urllib.parse.unquote(urllib.parse.urlparse(self.path).path).split("'")[1]
+        order = FakeSap.orders.get(so)
+        if order is None:
+            return self.reply(404, {"error": {"message": {"value": "not found"}}})
+        if self.headers.get("If-Match") != order["__metadata"]["etag"]:
+            return self.reply(412, {"error": {"message": {"value": "Precondition failed: the order was changed"}}})
+        if not FakeSap.no_effect:
+            order.update({k: v for k, v in json.loads(self.body).items() if k == "DeliveryBlockReason"})
+        self.send_response(204)
+        self.send_header("content-length", "0")
+        self.end_headers()
 
-    def reply(self, code, body, gz=False):
+    def reply(self, code, body, gz=False, extra=None):
         data = json.dumps(body).encode()
         if gz:  # the sandbox compresses even when not asked to
             data = gzip.compress(data)
         self.send_response(code)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(data)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
 
 
 @pytest.fixture
 def sap():
-    FakeSap.seen = []
+    FakeSap.reset()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), FakeSap)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}/sap/opu/odata/sap"
     httpd.shutdown()
 
 
-def s4(url, key=KEY):
-    return S4OData(url, {"APIKey": key}, system="sap-sandbox")
+def s4(url, key=KEY, writes=False):
+    return S4OData(url, {"APIKey": key}, system="sap-sandbox", writes=writes)
+
+
+def writes(_sap):
+    return [p for p, _ in FakeSap.seen if p.startswith(("POST", "PATCH"))]
 
 
 def test_reads_amount_and_block_from_sap(sap):
@@ -155,3 +244,87 @@ def test_from_env_needs_https_and_a_private_key_file(tmp_path):
     os.chmod(key, 0o600)
     c = S4OData.from_env({"O2C_S4_URL": "https://sap.example/odata", "O2C_S4_APIKEY_FILE": str(key)})
     assert c.base == "https://sap.example/odata" and KEY not in repr(c.__dict__.get("base"))
+
+
+# --- writes, with O2C_S4_WRITES=1 -------------------------------------------------------------------
+
+def test_writes_are_off_by_default(tmp_path):
+    key = tmp_path / "key"
+    key.write_text(KEY)
+    os.chmod(key, 0o600)
+    env = {"O2C_S4_URL": "https://sap.example/odata", "O2C_S4_APIKEY_FILE": str(key)}
+    assert S4OData.from_env(env).writes is False
+    assert S4OData.from_env({**env, "O2C_S4_WRITES": "true"}).writes is False
+    assert S4OData.from_env({**env, "O2C_S4_WRITES": "1"}).writes is True
+    with pytest.raises(S4Error, match="O2C_S4_CA_FILE"):
+        S4OData.from_env({**env, "O2C_S4_CA_FILE": str(tmp_path / "missing.pem")})
+
+
+def test_release_sends_release_credit_block_with_a_csrf_token(sap):
+    FakeSap.writable = True
+    d = RecordingDecider()
+    server = build_server(s4(sap, writes=True), d, CLERK, "sap-sandbox")
+    out = call(server, "release_credit_block", sales_order="42451", reason="customer paid")
+    assert out["status"] == "allow", out
+    assert out["change_id"].startswith("sap-sandbox:42451:credit-block-released@")
+    posts = [(p, t) for p, t in FakeSap.seen if p.startswith("POST")]
+    assert len(posts) == 1
+    assert "ReleaseCreditBlock?SalesDocument='42451'&SDDocumentCategory='C'" in urllib.parse.unquote(posts[0][0])
+    assert posts[0][1] == "tok-0"
+    assert s4(sap).get("42451")["credit_block"] is False
+
+
+def test_an_expired_token_is_fetched_again_once(sap):
+    FakeSap.writable, FakeSap.expire_once = True, True
+    assert s4(sap, writes=True).release_credit_block("42451", "u-1007", "customer paid")
+    assert [t for p, t in FakeSap.seen if p.startswith("POST")] == ["tok-0", "tok-1"]
+
+
+def test_sap_refusal_is_not_executed_and_says_why(sap):
+    FakeSap.writable, FakeSap.refuse = True, (400, "Credit limit of customer 17100005 exceeded")
+    with pytest.raises(ValueError) as e:
+        s4(sap, writes=True).release_credit_block("42451", "u-1007", "customer paid")
+    msg = str(e.value)
+    assert msg.startswith("not executed") and "HTTP 400" in msg and "Credit limit" in msg
+    assert KEY not in msg and "tok-" not in msg
+    assert s4(sap).get("42451")["credit_block"] is True
+
+
+def test_sandbox_405_is_not_executed(sap):
+    with pytest.raises(ValueError, match="not executed.*HTTP 405"):
+        s4(sap, writes=True).release_credit_block("42451", "u-1007", "customer paid")
+
+
+def test_ok_without_effect_is_not_counted_as_done(sap):
+    FakeSap.writable, FakeSap.no_effect = True, True
+    with pytest.raises(ValueError, match="still shows a credit block"):
+        s4(sap, writes=True).release_credit_block("42451", "u-1007", "customer paid")
+
+
+def test_no_credit_block_means_no_request(sap):
+    FakeSap.writable = True
+    with pytest.raises(ValueError, match="has no credit block"):
+        s4(sap, writes=True).release_credit_block("70001", "u-1007", "x")
+    assert writes(sap) == []
+
+
+def test_delivery_block_is_removed_with_the_orders_etag(sap):
+    FakeSap.writable = True
+    change = s4(sap, writes=True).remove_delivery_block("70001", "u-1007", "goods cleared")
+    assert change.startswith("sap-sandbox:70001:delivery-block-removed@")
+    assert writes(sap) == ["PATCH /sap/opu/odata/sap/API_SALES_ORDER_SRV/A_SalesOrder('70001')"]
+    assert s4(sap).get("70001")["delivery_block"] is None
+
+
+def test_order_changed_since_read_is_not_executed(sap):
+    FakeSap.writable = True
+    c = s4(sap, writes=True)
+    real_send = c._send
+
+    def edited_meanwhile(*a, **kw):  # someone edits the order between our read and our change
+        FakeSap.orders["70001"]["__metadata"]["etag"] = 'W/"changed"'
+        return real_send(*a, **kw)
+    c._send = edited_meanwhile
+    with pytest.raises(ValueError, match="not executed.*HTTP 412"):
+        c.remove_delivery_block("70001", "u-1007", "goods cleared")
+    assert FakeSap.orders["70001"]["DeliveryBlockReason"] == "01"
