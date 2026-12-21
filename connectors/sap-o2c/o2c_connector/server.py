@@ -5,7 +5,7 @@ needs (amount, currency, company code, customer risk class) from the system itse
 agent cannot understate an amount to slip under a limit. Every write is checked by the
 decision engine first; only `allow` reaches S/4, and the change id comes back for the audit trail.
 
-Run over stdio: `o2c-mcp`. Environment: PDP_URL, APPROVALS_URL, O2C_SYSTEM, O2C_AGENT_ID,
+Run over stdio: `o2c-mcp`, or over Streamable HTTP: `o2c-mcp --http` (see action_firewall.serve). Environment: PDP_URL, APPROVALS_URL, O2C_SYSTEM, O2C_AGENT_ID,
 O2C_ON_BEHALF_OF, O2C_USER_ROLES.
 """
 
@@ -17,6 +17,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from action_firewall import ApprovalsClient, Decider, Guard, HttpDecider, Identity
+from action_firewall.serve import serve
 from .mock_s4 import MockS4, OrderNotFound
 
 INSTRUCTIONS = (
@@ -81,7 +82,7 @@ def build_server(s4: MockS4 | None = None, decider: Decider | None = None, ident
 
 
 def main() -> None:
-    build_server().run("stdio")
+    serve(build_server())
 
 
 if __name__ == "__main__":
